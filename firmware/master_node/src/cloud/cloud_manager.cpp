@@ -299,83 +299,10 @@ void CloudManager::sync() {
   } else {
     if (Firebase.RTDB.readStream(&fbdo_stream)) {
       if (fbdo_stream.streamAvailable()) {
-        if (fbdo_stream.dataType() == "json" && fbdo_stream.dataPath() == "/") {
-          FirebaseJson* jsonPtr = fbdo_stream.to<FirebaseJson *>();
-          if (!jsonPtr) return;
-          
-          FirebaseJson& json = *jsonPtr;
-          String payloadStr;
-          json.toString(payloadStr, false);
-
-          LOG(APP_LOG_LEVEL_INFO, "CLOUD", "Stream event: path=%s, type=%s, payload=%s",
-              fbdo_stream.dataPath().c_str(), fbdo_stream.dataType().c_str(), payloadStr.c_str());
-
-          FirebaseJsonData jd;
-
-          String mode = "";
-          bool manual_desired = false;
-          bool countdown_start = false;
-          int countdown_duration_min = 0;
-          bool emergency_stop = false;
-          bool reset_stop = false;
-          bool clear_error = false;
-          bool bypass_level_sensor = false;
-          bool bypass_flow_sensor = false;
-          bool reboot_device = false;
-
-          json.get(jd, "mode");
-          if (!jd.success) {
-            LOG(APP_LOG_LEVEL_WARN, "CLOUD", "Partial update received via stream, triggering full readShadow()");
-            readShadow();
-            return;
-          }
-          mode = jd.stringValue;
-          
-          json.get(jd, "manual_desired");
-          if (jd.success)
-            manual_desired = jd.boolValue;
-          json.get(jd, "countdown_start");
-          if (jd.success)
-            countdown_start = jd.boolValue;
-          json.get(jd, "countdown_duration_min");
-          if (jd.success)
-            countdown_duration_min = jd.intValue;
-          json.get(jd, "emergency_stop");
-          if (jd.success)
-            emergency_stop = jd.boolValue;
-          json.get(jd, "reset_stop");
-          if (jd.success)
-            reset_stop = jd.boolValue;
-          json.get(jd, "clear_error");
-          if (jd.success)
-            clear_error = jd.boolValue;
-          json.get(jd, "bypass_level_sensor");
-          if (jd.success)
-            bypass_level_sensor = jd.boolValue;
-          json.get(jd, "bypass_flow_sensor");
-          if (jd.success)
-            bypass_flow_sensor = jd.boolValue;
-          json.get(jd, "reboot_device");
-          if (jd.success)
-            reboot_device = jd.boolValue;
-
-          DeviceShadow::evaluateDesired(
-              mode, manual_desired, countdown_start, countdown_duration_min,
-              emergency_stop, reset_stop, clear_error, bypass_level_sensor,
-              bypass_flow_sensor, reboot_device);
-        } else if (fbdo_stream.dataPath() != "/") {
-          LOG(APP_LOG_LEVEL_INFO, "CLOUD",
-              "Partial stream event: path=%s, type=%s, stringData=%s — triggering full readShadow()",
-              fbdo_stream.dataPath().c_str(), fbdo_stream.dataType().c_str(),
-              fbdo_stream.stringData().c_str());
-          readShadow();
-        } else {
-          // Non-JSON root payload fallback
-          LOG(APP_LOG_LEVEL_WARN, "CLOUD",
-              "Non-JSON root stream event (type=%s), performing full readShadow()",
-              fbdo_stream.dataType().c_str());
-          readShadow();
-        }
+        LOG(APP_LOG_LEVEL_INFO, "CLOUD",
+            "Stream event: path=%s, type=%s — reading full desired shadow",
+            fbdo_stream.dataPath().c_str(), fbdo_stream.dataType().c_str());
+        readShadow();
       }
     }
     if (fbdo_stream.streamTimeout()) {
@@ -816,34 +743,34 @@ void CloudManager::readShadow() {
     bool bypass_flow_sensor = false;
     bool reboot_device = false;
 
-    json.get(jd, "mode");
+    jd.clear(); json.get(jd, "mode");
     if (jd.success)
       mode = jd.stringValue;
-    json.get(jd, "manual_desired");
+    jd.clear(); json.get(jd, "manual_desired");
     if (jd.success)
       manual_desired = jd.boolValue;
-    json.get(jd, "countdown_start");
+    jd.clear(); json.get(jd, "countdown_start");
     if (jd.success)
       countdown_start = jd.boolValue;
-    json.get(jd, "countdown_duration_min");
+    jd.clear(); json.get(jd, "countdown_duration_min");
     if (jd.success)
       countdown_duration_min = jd.intValue;
-    json.get(jd, "emergency_stop");
+    jd.clear(); json.get(jd, "emergency_stop");
     if (jd.success)
       emergency_stop = jd.boolValue;
-    json.get(jd, "reset_stop");
+    jd.clear(); json.get(jd, "reset_stop");
     if (jd.success)
       reset_stop = jd.boolValue;
-    json.get(jd, "clear_error");
+    jd.clear(); json.get(jd, "clear_error");
     if (jd.success)
       clear_error = jd.boolValue;
-    json.get(jd, "bypass_level_sensor");
+    jd.clear(); json.get(jd, "bypass_level_sensor");
     if (jd.success)
       bypass_level_sensor = jd.boolValue;
-    json.get(jd, "bypass_flow_sensor");
+    jd.clear(); json.get(jd, "bypass_flow_sensor");
     if (jd.success)
       bypass_flow_sensor = jd.boolValue;
-    json.get(jd, "reboot_device");
+    jd.clear(); json.get(jd, "reboot_device");
     if (jd.success)
       reboot_device = jd.boolValue;
 
