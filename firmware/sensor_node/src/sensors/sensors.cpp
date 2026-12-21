@@ -289,15 +289,17 @@ void sensors_update_nonblocking() {
   snErrCode = (snLevelError ? 1 : 0) | (snFlowError ? 2 : 0);
 
 #if SENSOR_DEBUG_ENABLED
+  extern uint32_t rs485RxBytes;
   static uint32_t lastDbgMs = 0;
   if ((uint32_t)(now - lastDbgMs) >= SENSOR_DEBUG_INTERVAL_MS) {
   lastDbgMs = now;
-  SENSOR_DBGF("[SN][DBG] lvl=%d%% dist=%.1fcm flow=%.2fLPM err=%d seq=%u ldsc=%u\n", snWaterLevelPct,
+  SENSOR_DBGF("[SN][DBG] lvl=%d%% dist=%.1fcm flow=%.2fLPM err=%d seq=%u ldsc=%u rx=%lu\n", snWaterLevelPct,
         snLastDistanceCm,
         snFlowRateLpm,
         snErrCode,
         (unsigned)snSeq,
-        (unsigned)snLevelDiscardCount);
+        (unsigned)snLevelDiscardCount,
+        (unsigned long)rs485RxBytes);
   }
 #endif
 }

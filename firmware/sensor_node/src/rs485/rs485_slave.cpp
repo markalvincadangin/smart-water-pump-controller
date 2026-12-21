@@ -10,6 +10,7 @@
 
 static char rxLine[32];
 static uint8_t rxPos = 0;
+uint32_t rs485RxBytes = 0;
 
 static bool isReqCommand(const char* cmd) {
   if (!cmd || *cmd == '\0') return false;
@@ -110,6 +111,7 @@ void rs485_slave_poll() {
   while (Serial.available() > 0) {
   int c = Serial.read();
   if (c < 0) return;
+  rs485RxBytes++;
   lastByteMs = millis();
   if (c == '\r') continue;
 
