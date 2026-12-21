@@ -71,22 +71,28 @@ def fb_get(project: str, path: str):
 
 
 def fb_update(project: str, path: str, payload: dict) -> None:
-    proc = subprocess.run(
-        [
-            "firebase",
-            "database:update",
-            "--project",
-            project,
-            "--force",
-            "--data",
-            json.dumps(payload),
-            path,
-        ],
-        capture_output=True,
-        text=True,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"fb_update {path} failed: {proc.stderr.strip()}")
+    last_err = ""
+    for attempt in range(3):
+        proc = subprocess.run(
+            [
+                "firebase",
+                "database:update",
+                "--project",
+                project,
+                "--force",
+                "--data",
+                json.dumps(payload),
+                path,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode == 0:
+            return
+        last_err = (proc.stderr or proc.stdout).strip()
+        if attempt < 2:
+            time.sleep(1.5)
+    raise RuntimeError(f"fb_update {path} failed: {last_err}")
 
 
 def wait_for(project: str, base: str, desc: str, pred, timeout: float = 15.0) -> tuple[bool, dict | None]:
