@@ -1,7 +1,20 @@
 /**
  * Gold Standard: canSend / recordSent notification throttling logic.
  */
-import { canSend, claimEventDelivery, claimThrottle, isDndActive, recordSent, releaseEventDelivery, releaseThrottle, THROTTLE_SEC, type LastSent } from "../notifications";
+import {
+  canSend,
+  claimEventDelivery,
+  claimThrottle,
+  isDndActive,
+  isNotificationPreferenceEnabled,
+  parseTelemetryNumber,
+  recordSent,
+  releaseEventDelivery,
+  releaseThrottle,
+  resolveDeviceOwnerUid,
+  THROTTLE_SEC,
+  type LastSent,
+} from "../notifications";
 import type { Database } from "firebase-admin/database";
 
 function mockDb(initialLastSent: LastSent | null): Database {
@@ -136,5 +149,37 @@ describe("atomic delivery claims", () => {
     expect(await claimThrottle(db, "user1", "dryRun")).toBe(true);
     await releaseThrottle(db, "user1", "dryRun");
     expect(await claimThrottle(db, "user1", "dryRun")).toBe(true);
+  });
+});
+
+describe("owner resolution and telemetry guards", () => {
+  it("resolves authoritative ownership.ownerUid before legacy metadata.claimedByUid", () => {
+    expect(
+      resolveDeviceOwnerUid({
+        ownership: { ownerUid: "owner-1" },
+        metadata: { claimedByUid: "legacy-1" },
+      })
+    ).toBe("owner-1");
+    expect(resolveDeviceOwnerUid({ metadata: { claimedByUid: "legacy-1" } })).toBe("legacy-1");
+    expect(resolveDeviceOwnerUid({ ownership: { ownerUid: "  " }, metadata: {} })).toBeNull();
+    expect(resolveDeviceOwnerUid(null)).toBeNull();
+  });
+
+  it("distinguishes missing or invalid telemetry from a valid 0 reading", () => {
+    expect(parseTelemetryNumber(0)).toBe(0);
+    expect(parseTelemetryNumber(42.5)).toBe(42.5);
+    expect(parseTelemetryNumber(undefined)).toBeNull();
+    expect(parseTelemetryNumber(null)).toBeNull();
+    expect(parseTelemetryNumber(Number.NaN)).toBeNull();
+    expect(parseTelemetryNumber(Number.POSITIVE_INFINITY)).toBeNull();
+    expect(parseTelemetryNumber("15")).toBeNull();
+  });
+
+  it("honors maxRuntimeAlert with legacy overflowAlert fallback", () => {
+    expect(isNotificationPreferenceEnabled({ maxRuntimeAlert: false, overflowAlert: true }, "maxRuntimeAlert")).toBe(false);
+    expect(isNotificationPreferenceEnabled({ maxRuntimeAlert: true, overflowAlert: false }, "maxRuntimeAlert")).toBe(true);
+    expect(isNotificationPreferenceEnabled({ overflowAlert: false }, "maxRuntimeAlert")).toBe(false);
+    expect(isNotificationPreferenceEnabled({}, "maxRuntimeAlert")).toBe(true);
+    expect(isNotificationPreferenceEnabled({ lowLevelAlert: false }, "lowLevelAlert")).toBe(false);
   });
 });

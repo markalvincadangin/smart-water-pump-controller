@@ -1,6 +1,6 @@
 /**
- * Notification throttle and record helpers — testable without Firebase Admin init.
- * Used by Cloud Function onStatusChange.
+ * Notification throttle, owner-resolution, and record helpers — testable without Firebase Admin init.
+ * Used by Cloud Functions onDeviceUpdated and onDeviceEventCreated.
  */
 
 import type { Database } from "firebase-admin/database";
@@ -140,4 +140,38 @@ export function isDndActive(config: NotificationDndConfig, now = new Date()): bo
   }
   if (start === end) return true;
   return start < end ? hour >= start && hour < end : hour >= start || hour < end;
+}
+
+export function resolveDeviceOwnerUid(
+  device: { ownership?: { ownerUid?: unknown }; metadata?: { claimedByUid?: unknown } } | null | undefined
+): string | null {
+  const authoritative = device?.ownership?.ownerUid;
+  if (typeof authoritative === "string" && authoritative.trim().length > 0) {
+    return authoritative.trim();
+  }
+  const legacy = device?.metadata?.claimedByUid;
+  if (typeof legacy === "string" && legacy.trim().length > 0) {
+    return legacy.trim();
+  }
+  return null;
+}
+
+export function parseTelemetryNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+export function isNotificationPreferenceEnabled(
+  config: {
+    dryRunAlert?: boolean;
+    maxRuntimeAlert?: boolean;
+    overflowAlert?: boolean;
+    lowLevelAlert?: boolean;
+    pumpStartedAlert?: boolean;
+  },
+  preferenceKey: "dryRunAlert" | "maxRuntimeAlert" | "lowLevelAlert" | "pumpStartedAlert"
+): boolean {
+  if (preferenceKey === "maxRuntimeAlert") {
+    return config.maxRuntimeAlert ?? config.overflowAlert ?? true;
+  }
+  return config[preferenceKey] ?? true;
 }

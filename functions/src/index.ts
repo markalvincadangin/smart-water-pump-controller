@@ -9,7 +9,16 @@
 import * as admin from "firebase-admin";
 import { onValueCreated, onValueWritten } from "firebase-functions/v2/database";
 import { logger } from "firebase-functions";
-import { claimEventDelivery, claimThrottle, isDndActive, releaseEventDelivery, releaseThrottle } from "./notifications";
+import {
+  claimEventDelivery,
+  claimThrottle,
+  isDndActive,
+  isNotificationPreferenceEnabled,
+  parseTelemetryNumber,
+  releaseEventDelivery,
+  releaseThrottle,
+  resolveDeviceOwnerUid,
+} from "./notifications";
 import { NOTIFICATION_POLICIES } from "./notificationPolicy";
 import { resolveDeviceDisplayName } from "./notificationIdentity";
 
@@ -116,21 +125,19 @@ async function sendPush(
   return false;
 }
 
-async function getActiveNotificationConfigs(): Promise<Array<{ uid: string; config: NotificationConfig }>> {
-  const snap = await db().ref("users").get();
-  const allUsers = snap.val() as Record<string, { notification_prefs?: NotificationConfig }> | null;
-  if (!allUsers) return [];
-
-  return Object.entries(allUsers)
-    .map(([uid, data]) => ({ uid, config: data.notification_prefs || {} }))
-    .filter(({ config }) => {
-      if (!config.enabled) return false;
-      return config.fcmTokens && Object.keys(config.fcmTokens).length > 0;
-    });
-}
-
 const getFcmTokens = (config: NotificationConfig): string[] =>
   config.fcmTokens ? Object.values(config.fcmTokens).filter(Boolean) : [];
+
+async function getOwnerNotificationConfig(
+  uid: string
+): Promise<{ config: NotificationConfig; tokens: string[] } | null> {
+  const snap = await db().ref(`users/${uid}/notification_prefs`).get();
+  const config = (snap.val() as NotificationConfig | null) || {};
+  if (!config.enabled) return null;
+  const tokens = getFcmTokens(config);
+  if (tokens.length === 0) return null;
+  return { config, tokens };
+}
 
 export const onDeviceUpdated = onValueWritten(
   {
@@ -143,54 +150,63 @@ export const onDeviceUpdated = onValueWritten(
 
     if (!after) return;
 
+    const ownerUid = resolveDeviceOwnerUid(after);
+    if (!ownerUid) return;
+
     // Extract data from V2 schema
     const deviceId = event.params.deviceId;
+    const waterLevel = parseTelemetryNumber(after.telemetry?.water_level_percent);
+    const flowRate = parseTelemetryNumber(after.telemetry?.flow_rate_lpm);
+    const isRunning = after.shadow?.reported?.is_running === true;
+    const wasRunning = before?.shadow?.reported?.is_running === true;
+    const pumpJustStarted = isRunning && !wasRunning;
+
+    // Avoid unnecessary RTDB reads if neither alert condition can trigger.
+    if (waterLevel === null && !pumpJustStarted) return;
+
+    const ownerPrefs = await getOwnerNotificationConfig(ownerUid);
+    if (!ownerPrefs) return;
+
+    const { config, tokens } = ownerPrefs;
     const deviceDisplayName = resolveDeviceDisplayName(after.metadata, deviceId);
-    const waterLevel = after.telemetry?.water_level_percent ?? 0;
-    const flowRate = after.telemetry?.flow_rate_lpm ?? 0;
-    const isRunning = after.shadow?.reported?.is_running ?? false;
-    const wasRunning = before?.shadow?.reported?.is_running ?? false;
+    const threshold = config.lowLevelThreshold ?? 20;
 
-    // Check for recent error events (kept for telemetry alerts if needed, but error pushes moved to onDeviceEventCreated)
-
-    const configs = await getActiveNotificationConfigs();
-    if (!configs.length) return;
-
-    for (const { uid, config } of configs) {
-      // Check if user owns this device
-      const userDevicesSnap = await db().ref(`users/${uid}/devices/${deviceId}`).get();
-      if (!userDevicesSnap.exists()) continue;
-
-      const threshold = config.lowLevelThreshold ?? 20;
-      const tokens = getFcmTokens(config);
-      if (tokens.length === 0) continue;
-
-      // 3. Low tank level
-      if (waterLevel <= threshold && (config.lowLevelAlert ?? true) && !isDndActive(config)) {
-        if (await claimThrottle(db(), uid, "lowLevel")) {
-          const sent = await sendPush(
-            tokens,
-            `⚠ Low Tank — ${deviceDisplayName}`,
-            `Water at ${waterLevel}% (threshold: ${threshold}%). Pump: ${isRunning ? "Running" : "Stopped"}.`,
-            "lowLevel",
-            { deviceId }
-          );
-          if (!sent) await releaseThrottle(db(), uid, "lowLevel");
-        }
+    // 1. Low tank level (only when valid water_level_percent telemetry is present)
+    if (
+      waterLevel !== null &&
+      waterLevel <= threshold &&
+      isNotificationPreferenceEnabled(config, "lowLevelAlert") &&
+      !isDndActive(config)
+    ) {
+      if (await claimThrottle(db(), ownerUid, "lowLevel")) {
+        const sent = await sendPush(
+          tokens,
+          `⚠ Low Tank — ${deviceDisplayName}`,
+          `Water at ${waterLevel}% (threshold: ${threshold}%). Pump: ${isRunning ? "Running" : "Stopped"}.`,
+          "lowLevel",
+          { deviceId }
+        );
+        if (!sent) await releaseThrottle(db(), ownerUid, "lowLevel");
       }
+    }
 
-      // 4. Pump just started
-      if ((config.pumpStartedAlert ?? true) && isRunning && !wasRunning && !isDndActive(config)) {
-        if (await claimThrottle(db(), uid, "pumpStarted")) {
-          const sent = await sendPush(
-            tokens,
-            `▶ Pump Started — ${deviceDisplayName}`,
-            `Tank: ${waterLevel}%, Flow: ${flowRate.toFixed(1)} LPM`,
-            "pumpStarted",
-            { deviceId: event.params.deviceId }
-          );
-          if (!sent) await releaseThrottle(db(), uid, "pumpStarted");
-        }
+    // 2. Pump just started
+    if (
+      pumpJustStarted &&
+      isNotificationPreferenceEnabled(config, "pumpStartedAlert") &&
+      !isDndActive(config)
+    ) {
+      if (await claimThrottle(db(), ownerUid, "pumpStarted")) {
+        const tankText = waterLevel !== null ? `${waterLevel}%` : "N/A";
+        const flowText = flowRate !== null ? `${flowRate.toFixed(1)} LPM` : "N/A";
+        const sent = await sendPush(
+          tokens,
+          `▶ Pump Started — ${deviceDisplayName}`,
+          `Tank: ${tankText}, Flow: ${flowText}`,
+          "pumpStarted",
+          { deviceId }
+        );
+        if (!sent) await releaseThrottle(db(), ownerUid, "pumpStarted");
       }
     }
   }
@@ -205,61 +221,65 @@ export const onDeviceEventCreated = onValueCreated(
     const eventData = event.data.val();
     if (!eventData) return;
 
-    const deviceId = event.params.deviceId;
-    const deviceDisplayName = resolveDeviceDisplayName((await db().ref(`devices/${deviceId}/metadata`).get()).val(), deviceId);
     const code = eventData.code;
-
     const policy = NOTIFICATION_POLICIES[code];
     if (!policy) return;
 
-    const configs = await getActiveNotificationConfigs();
-    if (!configs.length) return;
+    const deviceId = event.params.deviceId;
+    const [ownershipSnap, metadataSnap] = await Promise.all([
+      db().ref(`devices/${deviceId}/ownership`).get(),
+      db().ref(`devices/${deviceId}/metadata`).get(),
+    ]);
+    const metadata = metadataSnap.val();
+    const ownerUid = resolveDeviceOwnerUid({
+      ownership: ownershipSnap.val(),
+      metadata,
+    });
+    if (!ownerUid) return;
 
-    for (const { uid, config } of configs) {
-      const userDevicesSnap = await db().ref(`users/${uid}/devices/${deviceId}`).get();
-      if (!userDevicesSnap.exists()) continue;
+    const ownerPrefs = await getOwnerNotificationConfig(ownerUid);
+    if (!ownerPrefs) return;
 
-      const tokens = getFcmTokens(config);
-      if (tokens.length === 0) continue;
+    const { config, tokens } = ownerPrefs;
+    if (!isNotificationPreferenceEnabled(config, policy.preferenceKey)) return;
+    if (!policy.dndCritical && isDndActive(config)) return;
+    if (!(await claimEventDelivery(db(), ownerUid, deviceId, event.params.eventId))) return;
+    if (!(await claimThrottle(db(), ownerUid, policy.throttleKey))) {
+      await releaseEventDelivery(db(), ownerUid, deviceId, event.params.eventId);
+      return;
+    }
 
-      if (!(config[policy.preferenceKey] ?? true)) continue;
-      if (!policy.dndCritical && isDndActive(config)) continue;
-      if (!(await claimEventDelivery(db(), uid, deviceId, event.params.eventId))) continue;
-      if (!(await claimThrottle(db(), uid, policy.throttleKey))) {
-        await releaseEventDelivery(db(), uid, deviceId, event.params.eventId);
-        continue;
-      }
+    const deviceDisplayName = resolveDeviceDisplayName(metadata, deviceId);
 
-      let sent = false;
-      if (code === "EVT_DRY_RUN_LOCKOUT") {
-        sent = await sendPush(
-          tokens,
-          `⚠ Dry-Run Lockout — ${deviceDisplayName}`,
-          "No flow detected. Check pump and water source.",
-          policy.throttleKey,
-          {
-            eventCode: code,
-            eventId: event.params.eventId,
-            deviceId,
-          }
-        );
-      } else if (code === "EVT_MAX_RUNTIME_EXCEEDED") {
-        sent = await sendPush(
-          tokens,
-          `⚠ Maximum Runtime Protection — ${deviceDisplayName}`,
-          "Maximum pump runtime was exceeded. Check the tank, pump, and sensors.",
-          policy.throttleKey,
-          {
-            eventCode: code,
-            eventId: event.params.eventId,
-            deviceId,
-          }
-        );
-      }
-      if (!sent) {
-        await releaseThrottle(db(), uid, policy.throttleKey);
-        await releaseEventDelivery(db(), uid, deviceId, event.params.eventId);
-      }
+    let sent = false;
+    if (code === "EVT_DRY_RUN_LOCKOUT") {
+      sent = await sendPush(
+        tokens,
+        `⚠ Dry-Run Lockout — ${deviceDisplayName}`,
+        "No flow detected. Check pump and water source.",
+        policy.throttleKey,
+        {
+          eventCode: code,
+          eventId: event.params.eventId,
+          deviceId,
+        }
+      );
+    } else if (code === "EVT_MAX_RUNTIME_EXCEEDED") {
+      sent = await sendPush(
+        tokens,
+        `⚠ Maximum Runtime Protection — ${deviceDisplayName}`,
+        "Maximum pump runtime was exceeded. Check the tank, pump, and sensors.",
+        policy.throttleKey,
+        {
+          eventCode: code,
+          eventId: event.params.eventId,
+          deviceId,
+        }
+      );
+    }
+    if (!sent) {
+      await releaseThrottle(db(), ownerUid, policy.throttleKey);
+      await releaseEventDelivery(db(), ownerUid, deviceId, event.params.eventId);
     }
   }
 );

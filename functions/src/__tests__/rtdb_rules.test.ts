@@ -44,4 +44,18 @@ describe("RTDB ownership boundary", () => {
     expect(device.pairing.current[".write"]).toContain("!newData.child('rawProof').exists()");
     expect(device.pairing.current[".write"]).toContain("auth.token.deviceId === $deviceId");
   });
+
+  it("allows only the matching device principal to read maintenance and denies all writes", () => {
+    expect(device.maintenance[".read"]).toContain("auth.token.role === 'device'");
+    expect(device.maintenance[".read"]).toContain("auth.token.deviceId === $deviceId");
+    expect(device.maintenance[".write"]).toBe(false);
+  });
+
+  it("protects server-managed user notification throttle and delivery nodes from client writes", () => {
+    const user = rules.rules.users.$uid;
+    expect(user.notification_last_sent[".write"]).toBe(false);
+    expect(user.notification_delivery[".write"]).toBe(false);
+    expect(user.$userField[".write"]).toContain("$userField !== 'notification_last_sent'");
+    expect(user.$userField[".write"]).toContain("$userField !== 'notification_delivery'");
+  });
 });
