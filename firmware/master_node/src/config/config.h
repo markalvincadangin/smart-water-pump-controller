@@ -78,11 +78,13 @@
 #define DEVICE_CONFIG_INTERVAL_MS  30000
 #define ULTRASONIC_TIMEOUT_MS      100
 
+#include <smartflow_protocol.h>
+
 // RS-485 poll + framing
 #define RS485_REQ_INTERVAL_MS      1000
-#define RS485_FRAME_TIMEOUT_MS     350
-#define RS485_MAX_RETRIES          3
-#define RS485_RX_LINE_MAX          160
+#define RS485_FRAME_TIMEOUT_MS     SMARTFLOW_RS485_FRAME_TIMEOUT_MS
+#define RS485_MAX_RETRIES          SMARTFLOW_RS485_MAX_RETRIES
+#define RS485_RX_LINE_MAX          SMARTFLOW_RS485_RX_LINE_MAX
 #define REMOTE_SENSOR_OFFLINE_MS   5000UL
 #define RS485_TX_TURNAROUND_US     80   // DE/RE settle time; tune for cable/transceiver
 

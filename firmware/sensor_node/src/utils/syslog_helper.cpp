@@ -67,7 +67,7 @@ void syslog_loop() {
   }
   if (telnetServer.hasClient()) {
     if (telnetClient) telnetClient.stop();
-    telnetClient = telnetServer.available();
+    telnetClient = telnetServer.accept();
     telnetClient.println("--- Sensor Node Live Logs (:2323) ---");
   }
 }

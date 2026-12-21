@@ -1,0 +1,5 @@
+{
+  "name": "smartflow_protocol",
+  "version": "1.0.0",
+  "description": "Shared RS-485 wire protocol constants and CRC-16/Modbus for SmartFlow master and sensor nodes."
+}

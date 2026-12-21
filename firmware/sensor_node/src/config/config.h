@@ -1,18 +1,14 @@
 #pragma once
 
 #include <Arduino.h>
+#include <smartflow_protocol.h>
+#include "hardware.h"
 
-// NodeMCU V2 (ESP8266) production pinout (see hardware/wiring_notes.md)
-#define PIN_RS485_DE_RE   14   // D5 / GPIO14
-#define PIN_FLOW_INPUT    12   // D6 / GPIO12 (temporary diagnostic reroute)
-#define PIN_US_TRIG        5   // D1 / GPIO5
-#define PIN_US_ECHO       16   // D0 / GPIO16
-
-#define RS485_BAUD        115200
+#define RS485_BAUD              SMARTFLOW_RS485_BAUD
 #define RS485_TX_TURNAROUND_US  60
 // Guard time after receiving a complete command before the node drives TX.
 // This avoids clipping the first bytes when the master is still switching DE/RE to RX.
-#define RS485_RX_TO_TX_GUARD_US  1200
+#define RS485_RX_TO_TX_GUARD_US SMARTFLOW_RS485_RX_TO_TX_GUARD_US
 
 // ----------------------------
 // Debug transport selection

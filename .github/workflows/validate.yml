@@ -45,3 +45,18 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test -- --runInBand
+
+  firmware:
+    name: Firmware native unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PlatformIO
+        run: pip install --no-cache-dir platformio
+      - name: Run master_node native tests
+        run: pio test -d firmware/master_node -e native
+      - name: Run sensor_node native tests
+        run: pio test -d firmware/sensor_node -e native

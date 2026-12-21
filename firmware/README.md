@@ -16,6 +16,8 @@ For authoritative behavioral rules, RTDB contracts, and wire-level framing, see:
 
 ```text
 firmware/
+├── common/
+│   └── smartflow_protocol/   # Shared RS-485 wire constants & CRC-16/Modbus library
 ├── master_node/              # ESP32 master controller (PlatformIO)
 │   ├── platformio.ini        # Build & OTA environments, pinned libraries
 │   ├── smartflow_ota.csv     # Dual-slot OTA partition table
@@ -59,7 +61,7 @@ firmware/
 | `PIN_RS485_DE_RE` | GPIO 5 | OUT | RS-485 direction (`LOW` = RX, `HIGH` = TX) |
 | `PIN_RESET_BUTTON` | GPIO 32 | IN (PULLUP) | Smart Reset Button (3–10s = Soft Reboot, >10s = Factory Reset) |
 
-### NodeMCU V2 Sensor Node (`sensor_node/src/config/config.h`)
+### NodeMCU V2 Sensor Node (`sensor_node/src/config/hardware.h`)
 
 | Constant | GPIO | NodeMCU | Direction | Function |
 |----------|------|---------|-----------|----------|
@@ -103,6 +105,7 @@ pio run -d firmware/master_node -e esp32dev -t upload
 
 # Run host native unit tests (no hardware required)
 pio test -d firmware/master_node -e native
+pio test -d firmware/sensor_node -e native
 
 # Serial monitor with ESP32 crash backtrace decoding (115200 baud)
 pio device monitor -d firmware/master_node --baud 115200 --filter esp32_exception_decoder
