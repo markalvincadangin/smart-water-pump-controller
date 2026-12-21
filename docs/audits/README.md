@@ -2,7 +2,10 @@
 
 This directory preserves the historical audit findings, remediation plans, and implementation reports from the SmartFlow MVP hardening work packages (**WP-01 through WP-10**).
 
-> **Note:** These documents are historical point-in-time records. For current authoritative behavior, always refer to [`docs/specs/README.md`](../specs/README.md) and [`docs/specs/system_contract.md`](../specs/system_contract.md).
+> **Note:** The WP-01–WP-10 documents below are historical point-in-time records. For current authoritative behavior, always refer to [`docs/specs/README.md`](../specs/README.md) and [`docs/specs/system_contract.md`](../specs/system_contract.md).
+
+## Active Backlogs
+- [`ui_ux_backlog.md`](./ui_ux_backlog.md) — Live-testing UI/UX, error-feedback, and interaction issues tracked for future fixes.
 
 ## Work Package Index
 
