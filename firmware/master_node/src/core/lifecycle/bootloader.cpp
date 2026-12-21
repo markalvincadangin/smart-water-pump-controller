@@ -8,7 +8,6 @@
 #include "../../state/state.h"
 #include "../../rs485/rs485_comm.h"
 #include "../../drivers/pump_driver.h"
-#include "../../drivers/sensor_driver.h"
 #include "../../persistence/persistence.h"
 #include "../../network/wifi_manager.h"
 #include "../../network/ble_provisioning.h"
@@ -128,7 +127,6 @@ void Bootloader::executeSetup() {
   PumpDriver::init();
 #if FEATURE_SENSOR_SERVICE
   Rs485Comm::init();
-  SensorDriver::init();
   LOG(APP_LOG_LEVEL_INFO, "INIT", "RS-485 UART2 initialized (115200 8N1).");
 #else
   LOG(APP_LOG_LEVEL_INFO, "BOOT", "Sensor Service (RS-485) is disabled via config.");

@@ -23,16 +23,17 @@ firmware/
 │       ├── main.cpp          # setup() wiring and non-blocking loop()
 │       ├── config/           # hardware.h, config.h, secrets.h.example
 │       ├── hal/              # GPIO & peripheral abstraction (Active-LOW relay)
-│       ├── drivers/          # Pump and sensor logical drivers
+│       ├── drivers/          # Pump logical driver
 │       ├── rs485/            # Half-duplex RS-485 master & CRC16 validation
-│       ├── services/         # Water level and flow domain services
 │       ├── safety/           # E-Stop, dry-run, max-runtime evaluators
 │       ├── core/             # PumpApp state machine & bootloader lifecycle
 │       ├── cloud/            # Firebase RTDB shadow & telemetry sync
 │       ├── network/          # Wi-Fi reconnection & BLE provisioning
-│       ├── ota/              # Local ArduinoOTA manager
 │       ├── persistence/      # NVS configuration, state, crash-loop counter
 │       └── utils/            # AppLogger sinks, CRC16, wrap-safe timing
+│   ├── scripts/
+│   │   └── hil_smoke_test.py # CLI Hardware-in-the-Loop smoke test (RTDB + Telnet)
+│   └── test/                 # Native Unity unit tests (`pio test -e native`)
 ├── sensor_node/              # NodeMCU V2 (ESP8266) tank sensor node (PlatformIO)
 │   ├── platformio.ini        # Production, USB debug, and OTA environments
 │   ├── README.md             # Sensor node flashing & OTA details
@@ -100,11 +101,17 @@ pio run -d firmware/master_node
 # Flash over USB
 pio run -d firmware/master_node -e esp32dev -t upload
 
-# Serial monitor (115200 baud)
-pio device monitor -d firmware/master_node
+# Run host native unit tests (no hardware required)
+pio test -d firmware/master_node -e native
 
-# Run native/unit tests (where configured)
-pio test -d firmware/master_node
+# Serial monitor with ESP32 crash backtrace decoding (115200 baud)
+pio device monitor -d firmware/master_node --baud 115200 --filter esp32_exception_decoder
+
+# Wireless Telnet log console (port 2323, requires esp32dev_ota / esp32dev_usb_ota)
+python3 read_telnet.py <ESP32_IP>
+
+# CLI Hardware-in-the-Loop smoke test (isolates ESP32 + Firebase from Android app; MCB OFF)
+python3 firmware/master_node/scripts/hil_smoke_test.py --device <DEVICE_ID> --ip <ESP32_IP>
 ```
 
 ### 3. Sensor Node (`firmware/sensor_node/`)
@@ -143,3 +150,15 @@ Authoritative compile-time defaults live in [`master_node/src/config/config.h`](
 - **MVP Operating Modes:** `MANUAL` and `COUNTDOWN` (1–120 min). `AUTO` mode is retained as a post-MVP foundation.
 - **Safety Priority:** Emergency stop, `DRY_RUN` lockout, `MAX_RUNTIME` lockout, RS-485 freshness/stability gates, and minimum OFF-time always override operator intent and fail toward pump OFF (`PIN_RELAY = HIGH`).
 - **Pre-Energization Safety:** Complete [DEPLOYMENT_SAFETY.md](../DEPLOYMENT_SAFETY.md) before energizing 220V AC mains wiring.
+
+---
+
+## Testing & Commissioning Workflow (Inside-Out)
+
+Validate one layer at a time before moving to live 220V pump operation:
+
+1. **Host Native Unit Tests (no hardware):** Run `pio test -d firmware/master_node -e native` to verify pure C++ utilities and safety logic deterministically.
+2. **Low-Voltage Bench Check (220V OFF):** Verify wiring continuity against [hardware/wiring_notes.md](../hardware/wiring_notes.md), confirm Active-LOW relay click/LED on `MANUAL ON/OFF` with zero boot glitch, and verify RS-485 sensor readings when connected.
+3. **CLI Hardware-in-the-Loop (no Android app):** Run `python3 firmware/master_node/scripts/hil_smoke_test.py` while tailing Telnet (`read_telnet.py`) to verify Wi-Fi, NTP, Firebase auth, `MANUAL`, `COUNTDOWN`, `E-STOP`, and UTC `/events` timestamps. Decode any `Exception/panic` over USB with `--filter esp32_exception_decoder`.
+4. **Dry Panel Commissioning (pump motor disconnected):** Follow [DEPLOYMENT_SAFETY.md](../DEPLOYMENT_SAFETY.md) to verify contactor switching does not brownout the ESP32 and that physical E-Stop and TOR cut power independently of software.
+5. **Live Wet Run & Soak:** Verify flow > `1.0 L/min` when pumping and monitor `/diagnostics` (`freeHeap`, `wifiRSSI`, `restartReason`) over 24–48h.
