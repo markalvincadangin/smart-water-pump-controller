@@ -227,7 +227,7 @@ Core fields:
 - `countdown_duration_min`: int (1–120 min; rejected if outside bounds)
 - `bypass_level_sensor`: bool (persistent; defaults to false)
 - `bypass_flow_sensor`: bool (persistent; defaults to false)
-- `reboot_request_id`: int (monotonic token)
+- `reboot_device`: bool (one-shot soft reboot request)
 
 **Configuration (cloud → ESP32)**: `/devices/{device_id}/settings`
 

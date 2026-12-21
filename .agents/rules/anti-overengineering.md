@@ -28,7 +28,7 @@ Before writing any new implementation, stop at the first rung that holds:
 Brevity must never compromise system reliability or safety. Never remove or bypass:
 - **Firmware Safety Gates**: E-Stop, Dry-Run detection, Maximum Runtime timeouts, and interlock latches. Safety overrides application intent.
 - **Hardware Error Handling**: Boundary checks, pin state validation, communication timeouts (RS-485, Telnet, BLE, Wi-Fi).
-- **Data Integrity & Contracts**: Firebase RTDB schema alignment (`docs/specifications/smartflow-system-contract.md`), state idempotency, and command acknowledgments.
+- **Data Integrity & Contracts**: Firebase RTDB schema alignment (`docs/specs/system_contract.md`), state idempotency, and command acknowledgments.
 - **Android UI Accessibility & Design System**: Material 3 semantic color tokens (`MaterialTheme.colorScheme`), haptic feedback on critical controls, and responsive layouts.
 
 ---

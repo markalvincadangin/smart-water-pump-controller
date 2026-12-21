@@ -165,7 +165,7 @@ Current intended fields:
 | `clear_error` | boolean | Fault-clear request |
 | `bypass_level_sensor` | boolean | Maintenance/test bypass; must not be normal operating mode |
 | `bypass_flow_sensor` | boolean | Maintenance/test bypass; must not be normal operating mode |
-| `reboot_request_id` | integer | Monotonic reboot request token |
+| `reboot_device` | boolean | One-shot soft reboot request |
 
 ### Desired-state rules
 
