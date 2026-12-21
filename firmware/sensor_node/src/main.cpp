@@ -35,5 +35,6 @@ void loop() {
 #endif
   sensors_update_nonblocking();
   ota_wifi_loop();
+  syslog_loop();
   delay(1);
 }
