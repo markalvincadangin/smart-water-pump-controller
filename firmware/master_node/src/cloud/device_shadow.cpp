@@ -3,6 +3,7 @@
  * @brief Manages the local representation of the cloud device shadow.
  */
 #include "device_shadow.h"
+#include "../config/feature_config.h"
 #include "../state/state.h"
 #include "../utils/app_logger.h"
 #include <ArduinoJson.h>
@@ -114,9 +115,22 @@ void DeviceShadow::evaluateDesired(const String& desiredMode, bool manualDesired
       } else {
         activeCommand = PumpCommand(CommandType::STOP_COUNTDOWN);
       }
-    } else {
-      // "AUTO" or other
+    } else if (newMode == "AUTO") {
+#if FEATURE_AUTO_MODE
       activeCommand = PumpCommand(CommandType::STOP_AUTO);
+#else
+      lastFaultCode = "COMMAND_REJECTED";
+      lastFaultMessage = "AUTO mode is disabled in this firmware build.";
+      activeCommand = PumpCommand(CommandType::STOP_MANUAL);
+      LOG(APP_LOG_LEVEL_WARN, "SHADOW",
+          "Rejected AUTO mode request: FEATURE_AUTO_MODE is disabled.");
+#endif
+    } else {
+      lastFaultCode = "COMMAND_REJECTED";
+      lastFaultMessage = "Unsupported operating mode requested.";
+      activeCommand = PumpCommand(CommandType::STOP_MANUAL);
+      LOG(APP_LOG_LEVEL_WARN, "SHADOW",
+          "Rejected unsupported mode: %s", newMode.c_str());
     }
 
     shadowLastMode = newMode;

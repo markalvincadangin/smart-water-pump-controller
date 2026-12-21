@@ -21,7 +21,7 @@
 
 // GPIO Mapping (must match production wiring)
 #define PIN_RS485_DE_RE   14   // D5
-#define PIN_FLOW_INPUT    13   // D7
+#define PIN_FLOW_INPUT    12   // D6
 #define PIN_US_TRIG        5   // D1
 #define PIN_US_ECHO       16   // D0
 

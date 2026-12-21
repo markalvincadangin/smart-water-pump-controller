@@ -129,12 +129,12 @@ void Bootloader::executeSetup() {
 #if FEATURE_SENSOR_SERVICE
   Rs485Comm::init();
   SensorDriver::init();
+  LOG(APP_LOG_LEVEL_INFO, "INIT", "RS-485 UART2 initialized (115200 8N1).");
 #else
   LOG(APP_LOG_LEVEL_INFO, "BOOT", "Sensor Service (RS-485) is disabled via config.");
 #endif
   
   LOG(APP_LOG_LEVEL_INFO, "INIT", "GPIO configured. Pump OFF.");
-  LOG(APP_LOG_LEVEL_INFO, "INIT", "RS-485 UART2 initialized (115200 8N1).");
 
   applyOneTimeReprovisionRequest();
 

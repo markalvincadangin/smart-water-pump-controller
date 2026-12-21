@@ -8,9 +8,6 @@
 #include "state.h"
 
 // Definitions (single translation unit)
-FirebaseData   fbdo;
-FirebaseAuth   auth;
-FirebaseConfig config;
 Preferences    prefs;
 uint8_t        gLogLevel = APP_LOG_LEVEL_INFO;
 

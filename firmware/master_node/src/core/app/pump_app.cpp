@@ -4,6 +4,7 @@
 #include "../../safety/safety_pump.h"
 #include "../../utils/time_utils.h"
 #include "../../config/config.h"
+#include "../../config/feature_config.h"
 #include "../../cloud/cloud_manager.h"
 
 /**
@@ -32,10 +33,12 @@ void PumpApp::enterErrorFallback() {
  * mode, and actuates the pump relay accordingly. Called once per loop iteration.
  */
 void PumpApp::executeLogic() {
+#if FEATURE_SENSOR_SERVICE
   // Suspend control decisions until the first valid level sample, UNLESS the sensor is bypassed.
   if (waterLevelPct < 0 && !cfgBypassLevelSensor) {
     return;
   }
+#endif
 
   isManualRun = (pumpMode == "MANUAL");
 
@@ -79,9 +82,11 @@ void PumpApp::executeLogic() {
 
   // Sensor validity gate: use one freshness snapshot per loop.
   uint32_t nowMsPump = millis();
+#if FEATURE_SENSOR_SERVICE
   const bool levelFreshOk = (levelLastUpdateMs > 0) &&
     (elapsedMillis32(nowMsPump, levelLastUpdateMs) <= LEVEL_STALE_TIMEOUT_MS);
   bool allowStartFromSensors = remoteSensorStable && levelFreshOk && !isLevelSensorError && !cfgBypassLevelSensor;
+#endif
 
   // Expose cooldown mode while off-timer is active.
   if (!isRunning && pumpOffStartMs > 0 && elapsedMillis32(nowMsPump, pumpOffStartMs) < MIN_PUMP_OFF_TIME_MS) {
@@ -120,7 +125,8 @@ void PumpApp::executeLogic() {
       return;
     }
 
-    // Common safety checks for MANUAL and COUNTDOWN
+#if FEATURE_SENSOR_SERVICE
+    // Common safety checks for MANUAL and COUNTDOWN when sensor service is enabled
     if (!cfgBypassLevelSensor && !allowStartFromSensors) {
       if (isRunning || pumpMode == "COUNTDOWN") {
         LOG_CLOUD(APP_LOG_LEVEL_ERROR, LogCategory::NETWORK, EventCode::EVT_RS485_TIMEOUT, "No fresh/stable level data. Pump stopped (failsafe).");
@@ -150,6 +156,7 @@ void PumpApp::executeLogic() {
       }
       return;
     }
+#endif
 
     // Minimum off-time check
     if (!isRunning && pumpOffStartMs > 0 && elapsedMillis32(nowMsPump, pumpOffStartMs) < MIN_PUMP_OFF_TIME_MS) {
@@ -160,6 +167,19 @@ void PumpApp::executeLogic() {
     return;
   }
 
+#if !FEATURE_AUTO_MODE || !FEATURE_SENSOR_SERVICE
+  // Defense in depth: AUTO mode is disabled (or sensor service unavailable).
+  if (isRunning) {
+    setPump(false);
+  }
+  if (pumpMode != "MANUAL" || manualDesired) {
+    pumpMode = "MANUAL";
+    manualDesired = false;
+    runMode = "MANUAL_OFF";
+    CloudManager::setErrorFallbackDesiredState();
+  }
+  return;
+#else
   if (isSleeping) {
     if (isRunning && waterLevelPct >= cfgPumpStopLevel) {
       LOG(APP_LOG_LEVEL_INFO, "AUTO", "Water at %d%%. Stopping pump.", waterLevelPct);
@@ -198,4 +218,5 @@ void PumpApp::executeLogic() {
     LOG(APP_LOG_LEVEL_INFO, "AUTO", "Water at %d%%. Stopping pump.", waterLevelPct);
     setPump(false);
   }
+#endif
 }

@@ -1,4 +1,6 @@
+#ifdef ARDUINO
 #include <Arduino.h>
+#endif
 #include <unity.h>
 
 #include "../../src/utils/time_utils.h"
@@ -17,11 +19,16 @@ static void test_deadline_handles_counter_wrap(void) {
   TEST_ASSERT_TRUE(millisDeadlineReached(12U, deadline));
 }
 
-void setup() {
+static int runUnityTests(void) {
   UNITY_BEGIN();
   RUN_TEST(test_elapsed_millis_handles_counter_wrap);
   RUN_TEST(test_deadline_handles_counter_wrap);
-  UNITY_END();
+  return UNITY_END();
 }
 
+#ifdef ARDUINO
+void setup() { runUnityTests(); }
 void loop() {}
+#else
+int main(void) { return runUnityTests(); }
+#endif
