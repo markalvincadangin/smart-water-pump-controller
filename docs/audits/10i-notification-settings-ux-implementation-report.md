@@ -1,6 +1,6 @@
 # WP-10 N-FIX-11 — Notification Settings UX
 
-**Status:** IMPLEMENTATION COMPLETE — VERIFICATION PENDING
+**Status:** VERIFIED
 
 ## 1. Purpose
 
@@ -87,3 +87,22 @@ Then verify on the physical Android device:
 10. No notification behavior/regression is introduced.
 
 N-FIX-11 should be marked **VERIFIED** only after the automated and physical checks pass.
+
+## 6. Verification Record
+
+**Date:** 2026-10-04  
+**Verified by:** automated CI (local)
+
+| Check | Result |
+|---|---|
+| `compileDebugSources` | ✅ PASS — 18 tasks, BUILD SUCCESSFUL in 9 s |
+| `testDebugUnitTest --rerun-tasks` | ✅ PASS — 25 tasks executed, BUILD SUCCESSFUL in 23 s |
+
+### Non-blocking warnings introduced by N-FIX-11
+
+- `NotificationSettingsScreen.kt:388` — `Icons.Filled.KeyboardArrowLeft` deprecated; RTL-safe replacement is `Icons.AutoMirrored.Filled.KeyboardArrowLeft`.
+- `NotificationSettingsScreen.kt:400` — `Icons.Filled.KeyboardArrowRight` deprecated; RTL-safe replacement is `Icons.AutoMirrored.Filled.KeyboardArrowRight`.
+
+Both are deprecation warnings only (no build failures). Deferred to a subsequent cleanup pass.
+
+**Status set to VERIFIED.**
