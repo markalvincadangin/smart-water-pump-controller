@@ -170,7 +170,7 @@ fun ConfigBottomSheet(
             )
 
             MaintenanceOverrideRow(
-                title = "Bypass level sensor",
+                title = "Level sensor",
                 description = "Disables level-based pump protection.",
                 checked = localBypassLevel,
                 onEnableClick = { showLevelBypassConfirm = true },
@@ -178,7 +178,7 @@ fun ConfigBottomSheet(
             )
 
             MaintenanceOverrideRow(
-                title = "Bypass flow sensor",
+                title = "Flow sensor",
                 description = "Disables flow-based dry run protection.",
                 checked = localBypassFlow,
                 onEnableClick = { showFlowBypassConfirm = true },

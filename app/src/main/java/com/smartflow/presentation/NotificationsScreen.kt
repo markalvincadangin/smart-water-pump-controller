@@ -69,7 +69,7 @@ fun NotificationsScreen(
             } else {
                 SmartFlowTopAppBar(
                     title = "Notifications",
-                    showBackButton = true,
+                    showBackButton = false,
                     onBackClick = onBack,
                     actions = {
                         IconButton(onClick = { viewModel.markAllAsRead() }) {
@@ -164,9 +164,11 @@ fun NotificationsScreen(
                                 Spacer(modifier = Modifier.width(spacing.medium + spacing.extraSmall))
                             }
 
-                            // Icon based on category
-                            val icon = when (event.category) {
-                                "PUMP" -> Icons.Default.WaterDrop
+                            // Icon based on category (supports both EventRegistry display categories and raw firmware codes)
+                            val icon = when (event.category.uppercase()) {
+                                "PUMP", "PUMP CONTROLLER" -> Icons.Default.WaterDrop
+                                "SAFETY", "SAFETY SYSTEM" -> Icons.Default.Warning
+                                "SENSORS", "SENSOR" -> Icons.Default.Sensors
                                 "SYSTEM" -> Icons.Default.Memory
                                 "NETWORK" -> Icons.Default.Wifi
                                 else -> Icons.Default.Info

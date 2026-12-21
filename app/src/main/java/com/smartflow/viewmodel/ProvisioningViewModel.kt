@@ -116,7 +116,7 @@ class ProvisioningViewModel(
                         if (deviceId.isNotEmpty() && claimToken.isNotEmpty()) {
                             claimNearbyDevice(deviceId, claimToken)
                         } else {
-                            _provisioningState.value = ProvisioningState.Error("Sign in with Google or a verified email before claiming this device")
+                            _provisioningState.value = ProvisioningState.Error("Device pairing token was not received over Bluetooth. Reconnect to the device and retry.")
                         }
                     } else {
                         // capitalize the first letter for display

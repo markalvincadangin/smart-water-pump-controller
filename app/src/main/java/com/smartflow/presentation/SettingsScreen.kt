@@ -34,7 +34,7 @@ fun SettingsScreen(
         topBar = {
             SmartFlowTopAppBar(
                 title = "Settings",
-                showBackButton = true,
+                showBackButton = false,
                 onBackClick = onBack
             )
         }
