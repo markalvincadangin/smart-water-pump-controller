@@ -69,7 +69,7 @@ fun DeviceListScreen(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(spacing.medium)
                 ) {
-                    items(devices) { deviceId ->
+                    items(devices, key = { it }) { deviceId ->
                         DeviceCard(
                             deviceId = deviceId,
                             onClick = { onDeviceSelected(deviceId) },

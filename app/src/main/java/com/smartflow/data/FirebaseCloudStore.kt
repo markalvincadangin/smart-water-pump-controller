@@ -8,7 +8,6 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
-import com.google.firebase.database.ChildEventListener
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
 import com.smartflow.domain.DeviceEvent
@@ -17,34 +16,6 @@ import com.smartflow.data.dto.DeviceEventDto
 class FirebaseCloudStore {
     private val database = FirebaseDatabase.getInstance().reference
     private val functions = FirebaseFunctions.getInstance("asia-southeast1")
-
-    fun observeDevice(deviceId: String): Flow<Device?> = callbackFlow {
-        val ref = database.child("devices").child(deviceId)
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                try {
-                    val device = snapshot.getValue(Device::class.java)
-                    trySend(device?.copy(id = deviceId))
-                } catch (e: Exception) {
-                    trySend(null)
-                }
-            }
-
-            override fun onCancelled(error: DatabaseError) {
-                close(error.toException())
-            }
-        }
-        ref.addValueEventListener(listener)
-        awaitClose { ref.removeEventListener(listener) }
-    }
-
-    suspend fun updateDesiredShadow(deviceId: String, desired: ShadowState) {
-        val updates = mapOf(
-            "devices/$deviceId/shadow/desired/pumpState" to desired.pumpState,
-            "devices/$deviceId/shadow/desired/mode" to desired.mode
-        )
-        database.updateChildren(updates).await()
-    }
 
     suspend fun claimDevice(deviceId: String, pairingProof: String): OwnershipClaimResult {
         return try {

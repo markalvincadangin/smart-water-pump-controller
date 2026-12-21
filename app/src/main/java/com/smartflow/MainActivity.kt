@@ -32,6 +32,9 @@ import com.smartflow.presentation.ProvisioningScreen
 import com.smartflow.presentation.NotificationsScreen
 import com.smartflow.presentation.NotificationSettingsScreen
 import com.smartflow.presentation.NotificationPermissionDialog
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.smartflow.viewmodel.DashboardViewModel
 import com.smartflow.viewmodel.ProvisioningViewModel
 import com.smartflow.viewmodel.DeviceListViewModel
@@ -77,12 +80,21 @@ private fun hasEligibleAccount(): Boolean {
     return AccountSession.state(FirebaseAuth.getInstance().currentUser) == DurableAccountState.ELIGIBLE
 }
 
+private inline fun <reified T : ViewModel> singleViewModelFactory(
+    crossinline creator: () -> T
+): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <VM : ViewModel> create(modelClass: Class<VM>): VM {
+        return creator() as VM
+    }
+}
+
 class MainActivity : ComponentActivity() {
     private val notificationRouteState = mutableStateOf<NotificationRouteTarget?>(null)
 
     private val firebaseAuth = FirebaseAuth.getInstance()
-    private val authStateListener = FirebaseAuth.AuthStateListener { user ->
-        if (user != null) {
+    private val authStateListener = FirebaseAuth.AuthStateListener { auth ->
+        if (auth.currentUser != null) {
             prepareNotificationPermissionPrompt()
             FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
                 if (!task.isSuccessful) {
@@ -387,17 +399,12 @@ fun AppNavigation(
                 ) { androidx.compose.material3.CircularProgressIndicator() }
             } else if (uid != null) {
                 val authenticatedUid = requireNotNull(uid)
-                val deviceListViewModel = remember(authenticatedUid) { DeviceListViewModel(authenticatedUid, deviceRepository) }
+                val deviceListViewModel: DeviceListViewModel = viewModel(
+                    key = "device_list_$authenticatedUid",
+                    factory = singleViewModelFactory { DeviceListViewModel(authenticatedUid, deviceRepository) }
+                )
                 val claimedDevices by deviceListViewModel.devices.collectAsState(initial = null)
                 val hasUnreadNotifications by deviceListViewModel.hasUnreadNotifications.collectAsState(initial = false)
-
-                LaunchedEffect(claimedDevices) {
-                    if (claimedDevices != null && claimedDevices!!.isEmpty()) {
-                        navController.navigate("provisioning") {
-                            popUpTo("device_list") { inclusive = true }
-                        }
-                    }
-                }
 
                 if (claimedDevices == null) {
                     // Loading state
@@ -407,7 +414,7 @@ fun AppNavigation(
                     ) {
                         androidx.compose.material3.CircularProgressIndicator()
                     }
-                } else if (claimedDevices!!.isNotEmpty()) {
+                } else {
                     DeviceListScreen(
                         devices = claimedDevices!!,
                         hasUnreadNotifications = hasUnreadNotifications,
@@ -431,7 +438,10 @@ fun AppNavigation(
         }
         
         composable("provisioning") {
-            val viewModel = ProvisioningViewModel(bleProvisioningClient, cloudStore)
+            val viewModel: ProvisioningViewModel = viewModel(
+                key = "provisioning",
+                factory = singleViewModelFactory { ProvisioningViewModel(bleProvisioningClient, cloudStore) }
+            )
             ProvisioningScreen(
                 viewModel = viewModel,
                 onProvisioningSuccess = {
@@ -445,13 +455,13 @@ fun AppNavigation(
         
         composable("dashboard/{deviceId}") { backStackEntry ->
             val deviceId = backStackEntry.arguments?.getString("deviceId") ?: ""
-            val firebaseRepo = remember(deviceId) { com.smartflow.data.repository.FirebaseDeviceRepository(deviceId) }
-            val viewModel = remember(deviceId) { DashboardViewModel(firebaseRepo) }
-            DisposableEffect(firebaseRepo) {
-                onDispose {
-                    firebaseRepo.cleanup()
+            val viewModel: DashboardViewModel = viewModel(
+                key = "dashboard_$deviceId",
+                factory = singleViewModelFactory {
+                    val firebaseRepo = com.smartflow.data.repository.FirebaseDeviceRepository(deviceId)
+                    DashboardViewModel(firebaseRepo)
                 }
-            }
+            )
             DashboardScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
@@ -460,7 +470,10 @@ fun AppNavigation(
         }
 
         composable("settings") {
-            val viewModel = remember { SettingsViewModel(settingsRepository) }
+            val viewModel: SettingsViewModel = viewModel(
+                key = "settings",
+                factory = singleViewModelFactory { SettingsViewModel(settingsRepository) }
+            )
             SettingsScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
@@ -489,7 +502,6 @@ fun AppNavigation(
         composable("account") {
             AccountManagementScreen(
                 accountLabel = auth.currentUser?.email ?: auth.currentUser?.uid.orEmpty(),
-                onCheckDeletionEligibility = { cloudStore.checkAccountDeletionEligibility() },
                 onSignOut = {
                     auth.signOut()
                     navController.navigate("login") {
@@ -503,7 +515,10 @@ fun AppNavigation(
         composable("notifications") {
             val authenticatedUid = auth.currentUser?.uid
             if (authenticatedUid != null) {
-                val viewModel = remember(authenticatedUid) { NotificationsViewModel(authenticatedUid, deviceRepository) }
+                val viewModel: NotificationsViewModel = viewModel(
+                    key = "notifications_$authenticatedUid",
+                    factory = singleViewModelFactory { NotificationsViewModel(authenticatedUid, deviceRepository) }
+                )
                 NotificationsScreen(
                     viewModel = viewModel,
                     onNavigateSettings = { navController.navigate("notification_settings") },
@@ -515,7 +530,10 @@ fun AppNavigation(
         composable("notification_settings") {
             val authenticatedUid = auth.currentUser?.uid
             if (authenticatedUid != null) {
-                val viewModel = remember(authenticatedUid) { NotificationSettingsViewModel(authenticatedUid, deviceRepository) }
+                val viewModel: NotificationSettingsViewModel = viewModel(
+                    key = "notification_settings_$authenticatedUid",
+                    factory = singleViewModelFactory { NotificationSettingsViewModel(authenticatedUid, deviceRepository) }
+                )
                 NotificationSettingsScreen(
                     viewModel = viewModel,
                     onBack = { navController.popBackStack() }

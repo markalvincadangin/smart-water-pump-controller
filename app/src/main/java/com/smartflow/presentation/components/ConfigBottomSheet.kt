@@ -2,6 +2,8 @@ package com.smartflow.presentation.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -12,7 +14,6 @@ import com.smartflow.domain.DeviceConfigValidator
 import com.smartflow.presentation.components.settings.ThresholdControl
 import com.smartflow.presentation.components.settings.MaintenanceOverrideRow
 import com.smartflow.presentation.components.dialogs.ConfirmationDialog
-import com.smartflow.presentation.theme.CyanPrimary
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,6 +88,7 @@ fun ConfigBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp)
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp)
@@ -264,7 +266,7 @@ fun ConfigBottomSheet(
                         onDismissRequest()
                     },
                     enabled = !hasAnyError,
-                    colors = ButtonDefaults.buttonColors(containerColor = CyanPrimary)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
                     Text("SAVE CHANGES", fontWeight = FontWeight.Bold)
                 }

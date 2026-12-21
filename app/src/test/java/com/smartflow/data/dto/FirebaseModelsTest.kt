@@ -122,6 +122,48 @@ class FirebaseModelsTest {
         assertEquals("", dto.reported.lastFaultCode)
     }
 
+    @Test
+    fun shadowDesiredToUpdateMapUsesCanonicalKeys() {
+        val desired = com.smartflow.domain.ShadowDesired(
+            mode = OperatingMode.COUNTDOWN.name,
+            manualDesired = false,
+            countdownStart = true,
+            countdownDurationMin = 15,
+            emergencyStop = false,
+            resetStop = false,
+            clearError = false,
+            bypassLevelSensor = false,
+            bypassFlowSensor = false,
+            rebootDevice = false
+        )
+
+        val updateMap = desired.toUpdateMap()
+        assertEquals(OperatingMode.COUNTDOWN.name, updateMap["mode"])
+        assertEquals(false, updateMap["manual_desired"])
+        assertEquals(true, updateMap["countdown_start"])
+        assertEquals(15, updateMap["countdown_duration_min"])
+        assertEquals(false, updateMap["bypass_level_sensor"])
+        assertEquals(false, updateMap["bypass_flow_sensor"])
+        assertEquals(10, updateMap.size)
+    }
+
+    @Test
+    fun deviceConfigToUpdateMapUsesCanonicalKeys() {
+        val config = DeviceConfig(
+            pumpStartLevelPct = 25,
+            pumpStopLevelPct = 90,
+            dryRunThresholdLpm = 1.5f,
+            maxPumpRuntimeMin = 60
+        )
+
+        val updateMap = config.toUpdateMap()
+        assertEquals(25, updateMap["pump_start_level_pct"])
+        assertEquals(90, updateMap["pump_stop_level_pct"])
+        assertEquals(1.5f, updateMap["dry_run_threshold_lpm"])
+        assertEquals(60, updateMap["max_pump_runtime_min"])
+        assertEquals(4, updateMap.size)
+    }
+
     private fun assertPropertyName(
         dtoClass: Class<*>,
         methodName: String,

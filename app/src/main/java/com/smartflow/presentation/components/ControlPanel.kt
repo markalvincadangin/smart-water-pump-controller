@@ -150,26 +150,29 @@ fun ControlPanel(
                     )
                 } else {
                     // Timer is in standby — show duration picker and START TIMER.
+                    val minDuration = DeviceConfigValidator.COUNTDOWN_MIN_MINUTES
+                    val maxDuration = DeviceConfigValidator.COUNTDOWN_MAX_MINUTES.coerceAtLeast(minDuration)
+                    val safeDuration = countdownDuration.coerceIn(minDuration.toFloat(), maxDuration.toFloat())
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("Duration", style = MaterialTheme.typography.bodyMedium)
-                        Text("${countdownDuration.toInt()} min", style = MaterialTheme.typography.labelLarge)
+                        Text("${safeDuration.toInt()} min", style = MaterialTheme.typography.labelLarge)
                     }
-                    Slider(
-                        value = countdownDuration.coerceIn(
-                            DeviceConfigValidator.COUNTDOWN_MIN_MINUTES.toFloat(),
-                            DeviceConfigValidator.COUNTDOWN_MAX_MINUTES.toFloat()
-                        ),
-                        onValueChange = { countdownDuration = it },
-                        valueRange = DeviceConfigValidator.COUNTDOWN_MIN_MINUTES.toFloat()..DeviceConfigValidator.COUNTDOWN_MAX_MINUTES.toFloat(),
-                        steps = 118,
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary
+                    if (maxDuration > minDuration) {
+                        val sliderSteps = (maxDuration - minDuration - 1).coerceAtLeast(0)
+                        Slider(
+                            value = safeDuration,
+                            onValueChange = { countdownDuration = it },
+                            valueRange = minDuration.toFloat()..maxDuration.toFloat(),
+                            steps = sliderSteps,
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary
+                            )
                         )
-                    )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(bottom = spacing.medium),
                         horizontalArrangement = Arrangement.SpaceBetween

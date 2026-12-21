@@ -43,6 +43,19 @@ fun ShadowDesired.toDto() = ShadowDesiredDto(
     rebootDevice = rebootDevice
 )
 
+fun ShadowDesired.toUpdateMap(): Map<String, Any> = mapOf(
+    "mode" to mode,
+    "manual_desired" to manualDesired,
+    "countdown_start" to countdownStart,
+    "countdown_duration_min" to countdownDurationMin,
+    "emergency_stop" to emergencyStop,
+    "reset_stop" to resetStop,
+    "clear_error" to clearError,
+    "bypass_level_sensor" to bypassLevelSensor,
+    "bypass_flow_sensor" to bypassFlowSensor,
+    "reboot_device" to rebootDevice
+)
+
 data class ShadowReportedDto(
     @get:PropertyName("run_mode") @set:PropertyName("run_mode") var runMode: String = "",
     @get:PropertyName("is_running") @set:PropertyName("is_running") var isRunning: Boolean = false,
@@ -104,6 +117,13 @@ fun DeviceConfig.toDto() = DeviceConfigDto(
     pumpStopLevelPct = pumpStopLevelPct,
     dryRunThresholdLpm = dryRunThresholdLpm,
     maxPumpRuntimeMin = maxPumpRuntimeMin
+)
+
+fun DeviceConfig.toUpdateMap(): Map<String, Any> = mapOf(
+    "pump_start_level_pct" to pumpStartLevelPct,
+    "pump_stop_level_pct" to pumpStopLevelPct,
+    "dry_run_threshold_lpm" to dryRunThresholdLpm,
+    "max_pump_runtime_min" to maxPumpRuntimeMin
 )
 
 data class TelemetryDto(
