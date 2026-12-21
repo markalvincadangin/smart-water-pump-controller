@@ -43,18 +43,20 @@ fun ShadowDesired.toDto() = ShadowDesiredDto(
     rebootDevice = rebootDevice
 )
 
-fun ShadowDesired.toUpdateMap(): Map<String, Any> = mapOf(
-    "mode" to mode,
-    "manual_desired" to manualDesired,
-    "countdown_start" to countdownStart,
-    "countdown_duration_min" to countdownDurationMin,
-    "emergency_stop" to emergencyStop,
-    "reset_stop" to resetStop,
-    "clear_error" to clearError,
-    "bypass_level_sensor" to bypassLevelSensor,
-    "bypass_flow_sensor" to bypassFlowSensor,
-    "reboot_device" to rebootDevice
-)
+fun ShadowDesired.toUpdateMap(): Map<String, Any> = buildMap {
+    put("mode", mode)
+    put("manual_desired", manualDesired)
+    put("countdown_start", countdownStart)
+    if (countdownDurationMin > 0) {
+        put("countdown_duration_min", countdownDurationMin)
+    }
+    put("emergency_stop", emergencyStop)
+    put("reset_stop", resetStop)
+    put("clear_error", clearError)
+    put("bypass_level_sensor", bypassLevelSensor)
+    put("bypass_flow_sensor", bypassFlowSensor)
+    put("reboot_device", rebootDevice)
+}
 
 data class ShadowReportedDto(
     @get:PropertyName("run_mode") @set:PropertyName("run_mode") var runMode: String = "",

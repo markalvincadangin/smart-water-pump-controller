@@ -58,9 +58,11 @@ fun ActivityItem(
 ) {
     val spacing = LocalSpacing.current
 
-    val color = when (event.severity) {
-        "CRITICAL" -> MaterialTheme.colorScheme.error
-        "WARNING" -> MaterialTheme.colorScheme.tertiary
+    val severity = event.severity.uppercase()
+    val isErrorSeverity = severity == "ERROR" || severity == "CRITICAL"
+    val color = when {
+        isErrorSeverity -> MaterialTheme.colorScheme.error
+        severity == "WARN" || severity == "WARNING" -> MaterialTheme.colorScheme.tertiary
         else -> MaterialTheme.colorScheme.primary
     }
 
@@ -96,7 +98,7 @@ fun ActivityItem(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
             )
-            if (event.severity == "CRITICAL") {
+            if (isErrorSeverity) {
                 Spacer(modifier = Modifier.height(spacing.extraSmall))
             }
             Text(

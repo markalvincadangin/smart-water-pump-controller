@@ -148,6 +148,23 @@ class FirebaseModelsTest {
     }
 
     @Test
+    fun shadowDesiredToUpdateMapOmitsNonPositiveCountdownDuration() {
+        val desired = com.smartflow.domain.ShadowDesired(
+            mode = OperatingMode.MANUAL.name,
+            manualDesired = true,
+            countdownDurationMin = 0,
+            emergencyStop = true
+        )
+
+        val updateMap = desired.toUpdateMap()
+        assertFalse(updateMap.containsKey("countdown_duration_min"))
+        assertEquals(OperatingMode.MANUAL.name, updateMap["mode"])
+        assertEquals(true, updateMap["manual_desired"])
+        assertEquals(true, updateMap["emergency_stop"])
+        assertEquals(9, updateMap.size)
+    }
+
+    @Test
     fun deviceConfigToUpdateMapUsesCanonicalKeys() {
         val config = DeviceConfig(
             pumpStartLevelPct = 25,
