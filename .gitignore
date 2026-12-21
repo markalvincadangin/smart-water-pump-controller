@@ -27,6 +27,9 @@ functions/.env
 firmware/**/secrets.h
 firmware/**/secrets_ota.h
 app/google-services.json
+keystore.properties
+*.jks
+*.keystore
 
 # IDE and OS
 .idea/
