@@ -337,7 +337,7 @@ Phase 5 is complete when:
 
 ## Links to Related Files
 
-- [Node MCU Test Suite](firebase/test_sensor_node/README.md)
-- [RS-485 Protocol Spec](docs/specs/rs485_protocol.md)
-- [Refactor Plan v2.0](smartflow_refactor_plan_v2.md)
-- [Safety Rules](firmware/arduino_smart_water_pump_controller/00_safety_config.h)
+- [NodeMCU Test Suite](../test_sensor_node/README.md)
+- [RS-485 Protocol Spec](../../docs/specs/rs485_protocol.md)
+- [Firmware Specification](../../docs/specs/firmware.md)
+- [Firmware Operational Rules](../../docs/specs/firmware_operational_rules.md)

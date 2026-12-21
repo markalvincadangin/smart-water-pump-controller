@@ -15,7 +15,7 @@ source: hand-authored
 | Last reviewed | 2026-10-04 |
 
 This document is the **current** (non-versioned) firmware specification for the SmartFlow system.
-It supersedes older archived specs and release notes. Cross-system contractual authority between Firmware, RTDB, and Android is defined in [`docs/specifications/smartflow-system-contract.md`](../specifications/smartflow-system-contract.md) (v1.1).
+It supersedes older archived specs and release notes. Cross-system contractual authority between Firmware, RTDB, and Android is defined in [`docs/specs/system_contract.md`](./system_contract.md) (v1.1).
 For the full RS-485 protocol contract see [`docs/specs/rs485_protocol.md`](./rs485_protocol.md).
 For implemented operational behavior (modes, safety rules, WiFi, restart/safe-mode) see [`docs/specs/firmware_operational_rules.md`](./firmware_operational_rules.md).
 
@@ -44,17 +44,17 @@ For implemented operational behavior (modes, safety rules, WiFi, restart/safe-mo
 
 ### Hardware interface (GPIO assignments)
 
-Production pin assignments as defined in each module's `config.h`.
+Production pin assignments as defined in `firmware/master_node/src/config/hardware.h` and `firmware/sensor_node/src/config/config.h`.
 Changes to these pins require updating both the source constants and this table.
 
-**ESP32 master** (`firmware/master_node/src/config/config.h`)
+**ESP32 master** (`firmware/master_node/src/config/hardware.h`)
 
 | Constant | GPIO | Direction | Function |
 |----------|------|-----------|----------|
-| `RELAY_PIN` | GPIO 4 | OUT | Pump relay coil — HIGH = de-energized = pump OFF |
-| `RS485_TX_PIN` | GPIO 17 (UART2 TX2) | OUT | RS-485 transmit → MAX485 DI |
-| `RS485_RX_PIN` | GPIO 25 (UART2 RX2) | IN | RS-485 receive ← MAX485 RO |
-| `RS485_DE_RE_PIN` | GPIO 5 | OUT | RS-485 direction — LOW = RX, HIGH = TX |
+| `PIN_RELAY` | GPIO 4 | OUT | Pump relay coil (Active-LOW: HIGH = de-energized = pump OFF, LOW = pump ON) |
+| `PIN_RS485_TX` | GPIO 17 (UART2 TX2) | OUT | RS-485 transmit → MAX485 DI |
+| `PIN_RS485_RX` | GPIO 25 (UART2 RX2) | IN | RS-485 receive ← MAX485 RO |
+| `PIN_RS485_DE_RE` | GPIO 5 | OUT | RS-485 direction — LOW = RX, HIGH = TX |
 | `PIN_RESET_BUTTON` | GPIO 32 | IN (PULLUP) | Smart Reset Button (3s = Soft Reboot, 10s = Factory Reset) |
 
 **NodeMCU V2 sensor node** (`firmware/sensor_node/src/config/config.h`)
@@ -117,18 +117,20 @@ ETX (0x03)
 - Fail-safe gating:
   - If data is stale or the link is unstable, the pump is **blocked from starting** and a running pump is **stopped** (unless in maintenance bypass).
 
-### Control modes (current)
+### Control modes (MVP vs. Post-MVP)
 
 Policy mode is stored in `pumpMode` (RTDB: `/devices/{device_id}/shadow/desired/mode`):
 
-- **AUTO**: level-based hysteresis control (reserved for future autonomous operation).
-- **MANUAL**: operator policy mode with persistent intent `manual_desired`.
-  - `manual_desired=true` requests pump ON (all safety still enforced).
-  - `manual_desired=false` keeps pump OFF (mode stays MANUAL).
-- **COUNTDOWN**: timed run.
-  - Start is explicit via one-shot `/devices/{device_id}/shadow/desired/countdown_start=true`.
-  - Duration via `/devices/{device_id}/shadow/desired/countdown_duration_min` (valid 1–120 minutes; invalid durations are rejected fail-safe).
-  - A running countdown cannot be silently extended or restarted; the active countdown must finish or be explicitly stopped first.
+- **MVP Modes (Active & Validated):**
+  - **MANUAL**: operator policy mode with persistent intent `manual_desired`.
+    - `manual_desired=true` requests pump ON (all safety still enforced).
+    - `manual_desired=false` keeps pump OFF (mode stays MANUAL).
+  - **COUNTDOWN**: locally timed run.
+    - Start is explicit via one-shot `/devices/{device_id}/shadow/desired/countdown_start=true`.
+    - Duration via `/devices/{device_id}/shadow/desired/countdown_duration_min` (valid 1–120 minutes; invalid durations are rejected fail-safe).
+    - A running countdown cannot be silently extended or restarted; the active countdown must finish or be explicitly stopped first.
+- **Post-MVP / Planned:**
+  - **AUTO**: level-based hysteresis control. Retained as an implementation foundation in firmware, but **not part of the MVP acceptance contract** until field-validated.
 
 **Run mode values** (`runMode` → RTDB: `run_mode` in `/devices/{device_id}/shadow/reported/run_mode`):
 

@@ -6,7 +6,12 @@ source: hand-authored
 
 # SmartFlow Android App Specification
 
-The overarching cross-system contract governing interactions between the Android client, ESP32 Firmware, and Firebase RTDB is defined in [`docs/specifications/smartflow-system-contract.md`](../specifications/smartflow-system-contract.md) (v1.1).
+The overarching cross-system contract governing interactions between the Android client, ESP32 Firmware, and Firebase RTDB is defined in [`docs/specs/system_contract.md`](./system_contract.md) (v1.1).
+
+## Scope (MVP vs. Post-MVP)
+
+- **MVP (Active):** `MANUAL` and `COUNTDOWN` pump control, emergency stop, fault/lockout visibility and clearing, live telemetry with freshness indicators, BLE Wi-Fi provisioning and initial device claim, user-level FCM push notifications, and production diagnostics.
+- **Post-MVP (Planned):** `AUTO` autonomous level-hysteresis mode and multi-user ownership transfer workflows.
 
 ## Account and device gate
 
@@ -20,7 +25,7 @@ After the ESP32 emits terminal BLE `provisioned`, the app shows cloud-registrati
 
 ## Owner management
 
-Each device has exactly one owner. Owner management offers explicit Wi-Fi recovery, release, transfer, and cancellation actions; it does not offer sharing, technician roles, or lost-owner takeover. Wi-Fi recovery communicates that the pump is stopped and only local Wi-Fi/enrollment is reset. Release and transfer communicate the five-minute nearby BLE pairing requirement and preserve ownership until a valid replacement claim completes.
+Each device has exactly one owner. MVP owner management covers initial BLE provisioning/claim, Wi-Fi recovery, and device release; ownership transfer is a **Post-MVP** workflow (the system does not offer sharing, technician roles, or lost-owner takeover). Wi-Fi recovery communicates that the pump is stopped and only local Wi-Fi/enrollment is reset. Release (and future transfer) communicates the five-minute nearby BLE pairing requirement and preserves ownership until a valid replacement claim completes.
 
 The Account screen checks server-authoritative deletion eligibility before any account-deletion action. Self-service account deletion is blocked while the signed-in account owns one or more devices; the app directs the owner to release or transfer every device first. A final account-delete action must require Firebase re-authentication and a separate explicit confirmation.
 

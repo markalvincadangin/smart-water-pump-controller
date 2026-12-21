@@ -156,12 +156,13 @@ Expected CRC: compute at compile time and embed in TC-S-05 (see Phase 5 test spe
 | Parameter | Value | Basis |
 |-----------|-------|-------|
 | Request interval | 1000 ms (normal), 10000 ms (idle mode) | `RS485_REQ_INTERVAL_MS` |
-| Frame response timeout | 250 ms | `RS485_FRAME_TIMEOUT_MS` |
+| Frame response timeout | 350 ms | `RS485_FRAME_TIMEOUT_MS` |
 | Max retries per poll cycle | 3 | `RS485_MAX_RETRIES` |
-| Max stall before offline | 750 ms (3 × 250 ms timeout) | |
-| DE/RE turnaround guard (ESP32) | 80 µs | `RS485_TX_TURNAROUND_US`, TIA-485-A |
-| DE/RE turnaround guard (NodeMCU) | 60 µs | `RS485_TX_TURNAROUND_US` in sensor_node_shared.h |
-| Inter-byte stall reset (NodeMCU) | 20 ms | Phase 2 M-03 fix |
+| Max stall before offline | 1050 ms (3 × 350 ms timeout) | |
+| DE/RE turnaround guard (ESP32) | 80 µs | `RS485_TX_TURNAROUND_US` (`firmware/master_node/src/config/config.h`), TIA-485-A |
+| DE/RE turnaround guard (NodeMCU) | 60 µs | `RS485_TX_TURNAROUND_US` (`firmware/sensor_node/src/config/config.h`) |
+| RX-to-TX guard (NodeMCU) | 1200 µs | `RS485_RX_TO_TX_GUARD_US` (`firmware/sensor_node/src/config/config.h`) |
+| Inter-byte stall reset (NodeMCU) | 20 ms | `firmware/sensor_node/src/rs485/rs485_slave.cpp` |
 | Sensor declared offline | 5000 ms since last valid frame | `REMOTE_SENSOR_OFFLINE_MS` |
 | Stability latch assert | 3 consecutive valid frames | `REMOTE_STABLE_ONLINE_N` |
 | Stability latch clear | 3 consecutive failed frames | `REMOTE_STABLE_OFFLINE_N` |
@@ -219,9 +220,9 @@ When `DIST:` is absent or invalid, the master falls back to the `LVL:` field as-
 
 ## 10. RS-485 Receive Buffer Sizes
 
-| Node | Buffer constant | Size | Rationale |
-|------|----------------|------|-----------|
-| ESP32 (`RS485_RX_LINE_MAX`) | `smart_water_pump_controller_shared.h` | 128 bytes | Increased from 96 in Phase 3 to accommodate LDSC field |
-| NodeMCU (`rxLine[]`) | `03_rs485_slave.ino` | 32 bytes | REQ\n command is short; no increase needed |
-| NodeMCU payload buffer | `03_rs485_slave.ino` | 104 bytes | Increased from 96 in Phase 2 for LDSC field |
-| NodeMCU frame buffer | `03_rs485_slave.ino` | 128 bytes | Wraps payload + STX/ETX/CRC |
+| Node | Buffer / Constant | Source File | Size | Rationale |
+|------|-------------------|-------------|------|-----------|
+| ESP32 | `RS485_RX_LINE_MAX` | `firmware/master_node/src/config/config.h` | 160 bytes | Accommodates full framed payload including `LDSC` and future additive fields |
+| NodeMCU | `rxLine[]` | `firmware/sensor_node/src/rs485/rs485_slave.cpp` | 32 bytes | `REQ\n` / `PING` commands are short |
+| NodeMCU | `payload[]` | `firmware/sensor_node/src/rs485/rs485_slave.cpp` | 104 bytes | Formatted key-value telemetry payload with `LDSC` |
+| NodeMCU | `frame[]` | `firmware/sensor_node/src/rs485/rs485_slave.cpp` | 128 bytes | Wraps `payload` + `STX`/`ETX`/`CRC:XXXX` |

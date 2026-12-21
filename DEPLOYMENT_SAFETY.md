@@ -49,7 +49,7 @@ With the 220V motor branch circuit isolated and unenergized:
    pio run -d firmware/master_node
    pio run -d firmware/sensor_node
    ```
-4. **Relay Startup State**: Power up the ESP32 master node; confirm the pump relay remains **normally OPEN (de-energized)** during bootloader execution and Wi-Fi connection.
+4. **Relay Startup State**: Power up the ESP32 master node; confirm the Active-LOW pump relay pin (`PIN_RELAY`, GPIO 4) initializes `HIGH` so the relay remains **normally OPEN (de-energized)** during bootloader execution and Wi-Fi connection.
 5. **Sensor Watchdog Validation**: Disconnect the RS-485 link; confirm that stale or missing telemetry blocks all automatic pump starts and causes a communication fault warning.
 
 ---
@@ -58,11 +58,11 @@ With the 220V motor branch circuit isolated and unenergized:
 
 Perform these checks only when water piping and electrical protections are installed:
 
-- [ ] **Emergency Stop Response**: Press the physical enclosure e-stop button or trigger the digital e-stop in the Android app; verify the contactor immediately drops out within < 100 ms in all modes (AUTO, MANUAL, COUNTDOWN).
-- [ ] **Dry-Run Detection Test**: With the pump active, simulate zero or restricted flow (< 0.5 L/min); verify that firmware cuts relay power within 15 seconds and engages a persistent `DRY_RUN` lockout.
+- [ ] **Emergency Stop Response**: Press the physical enclosure e-stop button or trigger the digital e-stop in the Android app; verify the contactor immediately drops out within < 100 ms in all active modes (MANUAL, COUNTDOWN, and planned AUTO).
+- [ ] **Dry-Run Detection Test**: With the pump active, simulate zero or restricted flow (`< 1.0 L/min`, `DRY_RUN_THRESHOLD_LPM`); verify that firmware cuts relay power within `30 seconds` (`DRY_RUN_TIMEOUT_MS`) and engages a persistent `DRY_RUN` lockout.
 - [ ] **Dry-Run Fault Persistence**: Power-cycle the master controller during a dry-run fault; verify that the lockout persists across reboot until explicitly cleared via the user app.
-- [ ] **Maximum Continuous Runtime Ceiling**: Verify that continuous pump operation stops at the configured ceiling timeout (default 45 min) to prevent catastrophic flooding if a sensor hangs.
-- [ ] **Minimum Off-Time Protection**: Verify that the controller enforces a resting interval between cycles to prevent rapid motor cycling and thermal stress.
+- [ ] **Maximum Continuous Runtime Ceiling**: Verify that continuous pump operation stops at the configured ceiling timeout (default `120 min`, `MAX_PUMP_RUNTIME_MIN`) with a persistent `MAX_RUNTIME` lockout to prevent catastrophic flooding if a sensor hangs.
+- [ ] **Minimum Off-Time Protection**: Verify that the controller enforces the `30-second` resting interval (`MIN_PUMP_OFF_TIME_MS`) between cycles to prevent rapid motor cycling and thermal stress.
 - [ ] **Offline Autonomy**: Disconnect the local Wi-Fi router; confirm that local firmware continues executing autonomous tank fill and safety protections without cloud connectivity.
 
 ---
@@ -103,8 +103,8 @@ Perform these checks only when water piping and electrical protections are insta
 |:---|:---|:---|:---:|
 | **Earth Ground Resistance** | < 1.0 Ω to pump casing | | |
 | **Thermal Overload Setting** | Motor Nameplate FLA (8–9A) | | |
-| **Dry-Run Cutoff Delay** | ≤ 15.0 seconds | | |
-| **Max Runtime Cutoff** | ≤ 45 minutes | | |
+| **Dry-Run Cutoff Delay** | ≤ 30.0 seconds (`DRY_RUN_TIMEOUT_MS` at `< 1.0 L/min`) | | |
+| **Max Runtime Cutoff** | ≤ 120 minutes (`MAX_PUMP_RUNTIME_MIN`) | | |
 | **E-Stop Latched Reaction** | < 100 milliseconds | | |
 
 - **Field Site Location**: Leon, Iloilo, Philippines

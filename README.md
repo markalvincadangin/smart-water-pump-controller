@@ -41,7 +41,7 @@ In rural and suburban areas like Leon, Iloilo, residential water systems frequen
 
 I built **SmartFlow** to solve this problem for my family's home setup: an automated two-node controller that manages a 1.5 HP deep-well pump filling a 660-liter overhead storage tank.
 
-The system uses an ultrasonic sensor at the tank and a hall-effect flow sensor at the pipe to track water levels and flow rates in real time. If the pump turns on but water fails to flow within 15 seconds, firmware automatically cuts power and enters a dry-run lockout before the pump can overheat.
+The system uses an ultrasonic sensor at the tank and a hall-effect flow sensor at the pipe to track water levels and flow rates in real time. If the pump turns on but water fails to flow (`< 1.0 L/min`) for 30 consecutive seconds, firmware automatically cuts power and enters a persistent dry-run lockout before the pump can overheat.
 
 **Deployment status:** Field-installed operating prototype at 1 residential site in Leon, Iloilo. Monitored and maintained personally as an operating prototype, not a commercial product.
 
@@ -63,7 +63,7 @@ The system uses an ultrasonic sensor at the tank and a hall-effect flow sensor a
                                      │
                                      ▼
                      ESP32 Master Controller (IP65 Enclosure)
-                      ├── Relay Module (Active HIGH / Fail-Safe)
+                      ├── Relay Module (Active-LOW: HIGH = OFF, LOW = ON / Fail-Safe)
                       ├── Firebase RTDB Sync (every 3s via Wi-Fi)
                       └── Bluetooth LE (Provisioning Service)
                                      │
@@ -86,9 +86,9 @@ A primary design requirement was that software should never be the single point 
    - The relay module driving the contactor coil is wired **normally open** (fail-safe). If the ESP32 loses power or resets, the contactor coil de-energizes and the pump turns off.
 
 2. **Firmware Safeguards (Local Autonomy)**:
-   - **Dry-run lockout**: When the pump energizes, firmware monitors the flow meter. If flow stays below 0.5 L/min for 15 consecutive seconds, the pump shuts down immediately with a dry-run fault.
-   - **Runtime ceiling**: Maximum continuous run timer (default 45 minutes) stops the pump to prevent overflow even if the level sensor fails.
-   - **RS-485 link watchdog**: If the master loses communication with the tank sensor node for more than 5 consecutive polling cycles, the pump is held off.
+   - **Dry-run lockout**: When the pump energizes, firmware monitors the flow meter. If flow stays below `1.0 L/min` for `30` consecutive seconds (`DRY_RUN_THRESHOLD_LPM`, `DRY_RUN_TIMEOUT_MS`), the pump shuts down immediately with a persistent `DRY_RUN` lockout.
+   - **Runtime ceiling**: Maximum continuous run timer (default `120 minutes`, `MAX_PUMP_RUNTIME_MIN`) stops the pump with a persistent `MAX_RUNTIME` lockout to prevent overflow even if the level sensor fails.
+   - **RS-485 link watchdog**: If the master loses communication with the tank sensor node (stale data beyond `2.5s` or `3` consecutive failed frames), the pump is held off or stopped fail-safe.
    - **Local persistence**: Critical state and threshold parameters are persisted in non-volatile storage (NVS), so the system resumes safe operation immediately across power outages without waiting for Wi-Fi.
 
 3. **Manual Override**:
@@ -101,21 +101,22 @@ A primary design requirement was that software should never be the single point 
 SmartFlow follows strict architectural specifications and lifecycle tracking:
 
 - **[Specification Index](docs/specs/README.md)**: Master architectural and domain specifications.
+- **[System Contract](docs/specs/system_contract.md)**: Cross-system contract (v1.1) governing ESP32 firmware, Firebase RTDB, Cloud Functions, and Android.
 - **[Firmware Operational Rules](docs/specs/firmware_operational_rules.md)**: State machine transitions, failsafe logic, and sensor polling timeouts.
 - **[Android Application Behavior](docs/specs/app.md)**: Reactive state synchronization, BLE ownership workflows, and UI requirements.
 - **[RS-485 Framing Protocol](docs/specs/rs485_protocol.md)**: Half-duplex packet framing, CRC16 error detection, and register maps.
 - **[Pre-Energization Verification](DEPLOYMENT_SAFETY.md)**: Hardware grounding, contactor insulation, and thermal overload calibration checklist.
 - **[Security Policy](SECURITY.md)**: Vulnerability disclosure, threat model, and credentials rotation procedures.
-- **[Contributing & Development Guide](CONTRIBUTING.md)**: Branching strategy (`main` / `develop`), local build & test validation commands.
+- **[Contributing & Development Guide](CONTRIBUTING.md)**: Branching strategy (`main` / `develop`), firmware coding standards, and local build/test validation commands.
 
 ---
 
 ## Features
 
-- **Three Operating Modes**:
-  - **AUTO**: Starts filling when the tank falls below the configurable start threshold (default 20%) and stops when it reaches the target level (default 90%).
-  - **MANUAL**: Direct start and stop control from the Android application or physical enclosure pushbuttons.
-  - **COUNTDOWN**: Runs the pump for a specified user duration with live second-by-second countdown in the app and firmware-side timer enforcement.
+- **Operating Modes**:
+  - **MANUAL (MVP)**: Direct start and stop control from the Android application with full firmware safety interlocks enforced.
+  - **COUNTDOWN (MVP)**: Runs the pump for a specified user duration (1–120 min) with live second-by-second countdown in the app and local firmware-side timer enforcement.
+  - **AUTO (Planned / Post-MVP)**: Level-based hysteresis control (starts below the start threshold, stops at the target level). Retained as a firmware foundation; not part of the validated MVP acceptance contract yet.
 - **Native Android App (`app/`)**:
   - Built with Kotlin and Jetpack Compose (Material 3).
   - Bluetooth Low Energy (BLE) setup flow to provision home Wi-Fi credentials to the ESP32 without hardcoding passwords.
@@ -135,7 +136,7 @@ SmartFlow follows strict architectural specifications and lifecycle tracking:
 |---|---|---|
 | **Master Node** | ESP32 DevKit V1 (38-pin) | PlatformIO, C++, FreeRTOS non-blocking loop |
 | **Sensor Node** | NodeMCU V2 (ESP8266) | PlatformIO, C++, UART-to-RS485 sensor bridge |
-| **Inter-Node Bus** | RS-485 via MAX485 Transceivers | Half-duplex, 9600 baud, CRC16 checksums, ~40m CAT6 UTP |
+| **Inter-Node Bus** | RS-485 via MAX485 Transceivers | Half-duplex, 115200 baud, CRC16 checksums, ~40m CAT6 UTP |
 | **Mobile Client** | Android Application (`app/`) | Kotlin, Jetpack Compose, RxAndroidBle3, Coroutines |
 | **Cloud Functions** | Node.js 22, TypeScript | FCM push notifications, device bootstrapping, authorization |
 | **Cloud Backend** | Firebase Realtime Database | Real-time state sync, rules-based authorization |
@@ -171,16 +172,17 @@ smart-water-pump-controller/
 │   ├── bom.md                       # Bill of materials and component ratings
 │   ├── wiring_notes.md              # Wiring schematics and terminal references
 │   └── enclosure_layout.md          # Internal DIN-rail and component arrangement
-├── docs/                            # Specifications and operational runbooks
-│   ├── specs/                       # Formal system specifications (app, firmware, RS-485 protocol)
-│   ├── setup/environment-setup.md   # Developer credential and toolchain guide
-│   └── operations/safety.md         # Commissioning and safety protocol
+├── docs/                            # Specifications and historical audit records
+│   ├── specs/                       # Single source of truth (system contract, firmware, app, RS-485)
+│   └── audits/                      # Historical MVP hardening audits & implementation reports (WP-01..WP-10)
 ├── assets/                          # Official brand lockups, diagrams, and hardware photos
 │   ├── smartflow-lockup-dark.png    # High-resolution dark theme brand lockup
 │   ├── smartflow-lockup-light.png   # High-resolution light theme brand lockup
 │   └── smartflow-brandmark.png      # Brand icon asset
 ├── database.rules.json              # Firebase Realtime Database security rules
-└── DEPLOYMENT_SAFETY.md             # Pre-energization verification checklist
+├── CONTRIBUTING.md                  # Development guide & firmware coding standards
+├── SECURITY.md                      # Vulnerability disclosure & threat model
+└── DEPLOYMENT_SAFETY.md             # Pre-energization verification checklist & field runbooks
 ```
 
 ---
@@ -193,7 +195,7 @@ smart-water-pump-controller/
 - [Android Studio Ladybug (or newer)](https://developer.android.com/studio) with Android SDK 34.
 - Java Development Kit (JDK 21 or 17).
 - Node.js 22 for Cloud Functions.
-- A Firebase project with **Realtime Database** and **Anonymous Authentication** enabled.
+- A Firebase project with **Realtime Database**, **Cloud Functions**, and **Firebase Authentication** enabled using durable accounts (**Google** sign-in or verified **Email/Password**). Anonymous authentication is not permitted for device ownership or control.
 
 ### 2. Microcontroller Firmware
 

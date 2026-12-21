@@ -15,7 +15,7 @@ source: hand-authored
 | Last reviewed | 2026-10-04 |
 
 For hardware architecture, build targets, RS-485 protocol, and RTDB schema see [`docs/specs/firmware.md`](./firmware.md).
-The overarching cross-system contract is defined in [`docs/specifications/smartflow-system-contract.md`](../specifications/smartflow-system-contract.md) (v1.1).
+The overarching cross-system contract is defined in [`docs/specs/system_contract.md`](./system_contract.md) (v1.1).
 
 This is the single source document for implemented firmware behavior: modes, safety, cloud connectivity, WiFi recovery, BLE provisioning, restart/safe-mode behavior, and command semantics.
 
@@ -37,9 +37,9 @@ The ESP32 master uses a dual-slot OTA partition table (`smartflow_ota.csv`) so a
 ## 1. Mode Model
 
 - `pumpMode` is exclusive: exactly one policy mode at a time:
-  - `AUTO` (reserved for future autonomous operation)
-  - `MANUAL`
-  - `COUNTDOWN`
+  - `MANUAL` **(MVP)**
+  - `COUNTDOWN` **(MVP)**
+  - `AUTO` **(Post-MVP / Planned — not part of MVP acceptance)**
 - MANUAL and COUNTDOWN cannot run concurrently.
 - Certain mode transitions clear incompatible runtime state (for example, exiting active COUNTDOWN clears its timer state).
 - Deprecated `FORCE_ON` and `FORCE_OFF` are mapped to `AUTO` for backward compatibility.
@@ -113,7 +113,9 @@ Both MANUAL and COUNTDOWN modes share a unified pre-evaluation block for safety:
   - mode automatically reverts to `MANUAL` with `manual_desired = false` (MANUAL OFF).
   - Countdown expiry is purely a state transition; no push notification or event is emitted.
 
-### 5.4 AUTO
+### 5.4 AUTO (Post-MVP / Planned)
+
+> Retained as an implementation foundation only; not part of the validated MVP contract.
 
 - Start at/below `pump_start_level_pct`.
 - Stop at/above `pump_stop_level_pct`.
