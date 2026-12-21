@@ -1,5 +1,6 @@
 import { HttpsError } from "firebase-functions/v2/https";
 import {
+  bootstrapDevice,
   ownershipTestOnly,
   planDeviceClaim,
   planLegacyOwnershipMigration,
@@ -198,5 +199,31 @@ describe("ownership contract validation", () => {
     expect(claimed.devices[DEVICE_ID].ownership).toMatchObject({ ownerUid: OTHER_UID, state: "claimed" });
     expect(claimed.users[OWNER_UID].devices[DEVICE_ID]).toBeUndefined();
     expect(planDeviceClaim(claimed, DEVICE_ID, OWNER_UID, proof, "second-audit", 2_001)).toBeUndefined();
+  });
+
+  it("returns HTTP 400 INVALID_DEVICE from bootstrapDevice for invalid or missing deviceId", async () => {
+    for (const body of [{ deviceId: "not-valid" }, { deviceId: "SF-123" }, {}, null]) {
+      let statusCode = 0;
+      let payload: unknown;
+      const response = {
+        on() {
+          return this;
+        },
+        status(code: number) {
+          statusCode = code;
+          return this;
+        },
+        json(data: unknown) {
+          payload = data;
+          return this;
+        },
+      };
+      await (bootstrapDevice as unknown as (req: unknown, res: unknown) => Promise<void>)(
+        { method: "POST", body },
+        response,
+      );
+      expect(statusCode).toBe(400);
+      expect(payload).toEqual({ code: "INVALID_DEVICE" });
+    }
   });
 });

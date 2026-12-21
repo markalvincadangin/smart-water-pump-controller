@@ -1,6 +1,6 @@
 /**
  * Smart Water Pump Controller — Cloud Functions
- * Sends FCM push notifications for high-risk events: dry-run, overflow, low tank, pump started.
+ * Sends FCM push notifications for high-risk events: dry-run, max-runtime, low tank, pump started.
  *
  * No email dependencies. Requires Firebase Cloud Messaging enabled on the project.
  * Users must store their FCM token at: /users/{uid}/notification_prefs/fcmTokens/{tokenId}
@@ -9,7 +9,18 @@
 import * as admin from "firebase-admin";
 import { onValueCreated, onValueWritten } from "firebase-functions/v2/database";
 import { logger } from "firebase-functions";
-import { canSend, recordSent } from "./notifications";
+import {
+  claimEventDelivery,
+  claimThrottle,
+  isDndActive,
+  isNotificationPreferenceEnabled,
+  parseTelemetryNumber,
+  releaseEventDelivery,
+  releaseThrottle,
+  resolveDeviceOwnerUid,
+} from "./notifications";
+import { NOTIFICATION_POLICIES } from "./notificationPolicy";
+import { resolveDeviceDisplayName } from "./notificationIdentity";
 
 export {
   bootstrapDevice,
@@ -72,26 +83,33 @@ interface NotificationConfig {
   lowLevelAlert?: boolean;
   lowLevelThreshold?: number;
   pumpStartedAlert?: boolean;
-  overflowAlert?: boolean;
+  maxRuntimeAlert?: boolean; // canonical
+  overflowAlert?: boolean; // legacy read-only fallback during migration
+  dndEnabled?: boolean;
+  dndStartHour?: number;
+  dndEndHour?: number;
+  timezone?: string;
 }
 
 async function sendPush(
   tokens: string[],
   title: string,
   body: string,
-  tag: string
-): Promise<void> {
-  if (tokens.length === 0) return;
+  tag: string,
+  data: Record<string, string> = {}
+): Promise<boolean> {
+  if (tokens.length === 0) return false;
   const messaging = admin.messaging();
   const base = {
     notification: { title, body },
-    data: { tag },
+    data: { smartflow_notification: "true", tag, ...data },
     android: { priority: "high" as const, notification: { channelId: "pump_alerts" } },
     apns: { payload: { aps: { sound: "default", badge: 1 } } },
   };
   try {
     if (tokens.length === 1) {
       await messaging.send({ ...base, token: tokens[0] });
+      return true;
     } else {
       const result = await messaging.sendEachForMulticast({ ...base, tokens });
       if (result.failureCount > 0) {
@@ -99,27 +117,27 @@ async function sendPush(
           if (!r.success) logger.warn("FCM send failed for token", i, r.error?.message);
         });
       }
+      return result.successCount > 0;
     }
   } catch (err) {
     logger.error("Push send failed:", err);
   }
-}
-
-async function getActiveNotificationConfigs(): Promise<Array<{ uid: string; config: NotificationConfig }>> {
-  const snap = await db().ref("users").get();
-  const allUsers = snap.val() as Record<string, { notification_prefs?: NotificationConfig }> | null;
-  if (!allUsers) return [];
-
-  return Object.entries(allUsers)
-    .map(([uid, data]) => ({ uid, config: data.notification_prefs || {} }))
-    .filter(({ config }) => {
-      if (!config.enabled) return false;
-      return config.fcmTokens && Object.keys(config.fcmTokens).length > 0;
-    });
+  return false;
 }
 
 const getFcmTokens = (config: NotificationConfig): string[] =>
   config.fcmTokens ? Object.values(config.fcmTokens).filter(Boolean) : [];
+
+async function getOwnerNotificationConfig(
+  uid: string
+): Promise<{ config: NotificationConfig; tokens: string[] } | null> {
+  const snap = await db().ref(`users/${uid}/notification_prefs`).get();
+  const config = (snap.val() as NotificationConfig | null) || {};
+  if (!config.enabled) return null;
+  const tokens = getFcmTokens(config);
+  if (tokens.length === 0) return null;
+  return { config, tokens };
+}
 
 export const onDeviceUpdated = onValueWritten(
   {
@@ -132,50 +150,63 @@ export const onDeviceUpdated = onValueWritten(
 
     if (!after) return;
 
+    const ownerUid = resolveDeviceOwnerUid(after);
+    if (!ownerUid) return;
+
     // Extract data from V2 schema
-    const waterLevel = after.telemetry?.waterLevel ?? 0;
-    const flowRate = after.telemetry?.flowRate ?? 0;
-    const isRunning = after.shadow?.reported?.is_running ?? false;
-    const wasRunning = before?.shadow?.reported?.is_running ?? false;
+    const deviceId = event.params.deviceId;
+    const waterLevel = parseTelemetryNumber(after.telemetry?.water_level_percent);
+    const flowRate = parseTelemetryNumber(after.telemetry?.flow_rate_lpm);
+    const isRunning = after.shadow?.reported?.is_running === true;
+    const wasRunning = before?.shadow?.reported?.is_running === true;
+    const pumpJustStarted = isRunning && !wasRunning;
 
-    // Check for recent error events (kept for telemetry alerts if needed, but error pushes moved to onDeviceEventCreated)
+    // Avoid unnecessary RTDB reads if neither alert condition can trigger.
+    if (waterLevel === null && !pumpJustStarted) return;
 
-    const configs = await getActiveNotificationConfigs();
-    if (!configs.length) return;
+    const ownerPrefs = await getOwnerNotificationConfig(ownerUid);
+    if (!ownerPrefs) return;
 
-    for (const { uid, config } of configs) {
-      // Check if user owns this device
-      const userDevicesSnap = await db().ref(`users/${uid}/devices/${event.params.deviceId}`).get();
-      if (!userDevicesSnap.exists()) continue;
+    const { config, tokens } = ownerPrefs;
+    const deviceDisplayName = resolveDeviceDisplayName(after.metadata, deviceId);
+    const threshold = config.lowLevelThreshold ?? 20;
 
-      const threshold = config.lowLevelThreshold ?? 20;
-      const tokens = getFcmTokens(config);
-      if (tokens.length === 0) continue;
-
-      // 3. Low tank level
-      if (waterLevel <= threshold && (config.lowLevelAlert ?? true)) {
-        if (await canSend(db(), uid, "lowLevel")) {
-          await sendPush(
-            tokens,
-            `⚠ Low Tank (${waterLevel}%)`,
-            `Water at ${waterLevel}% (threshold: ${threshold}%). Pump: ${isRunning ? "Running" : "Stopped"}.`,
-            "lowLevel"
-          );
-          await recordSent(db(), uid, "lowLevel");
-        }
+    // 1. Low tank level (only when valid water_level_percent telemetry is present)
+    if (
+      waterLevel !== null &&
+      waterLevel <= threshold &&
+      isNotificationPreferenceEnabled(config, "lowLevelAlert") &&
+      !isDndActive(config)
+    ) {
+      if (await claimThrottle(db(), ownerUid, "lowLevel")) {
+        const sent = await sendPush(
+          tokens,
+          `⚠ Low Tank — ${deviceDisplayName}`,
+          `Water at ${waterLevel}% (threshold: ${threshold}%). Pump: ${isRunning ? "Running" : "Stopped"}.`,
+          "lowLevel",
+          { deviceId }
+        );
+        if (!sent) await releaseThrottle(db(), ownerUid, "lowLevel");
       }
+    }
 
-      // 4. Pump just started
-      if ((config.pumpStartedAlert ?? true) && isRunning && !wasRunning) {
-        if (await canSend(db(), uid, "pumpStarted")) {
-          await sendPush(
-            tokens,
-            "▶ Pump Started",
-            `Tank: ${waterLevel}%, Flow: ${flowRate.toFixed(1)} LPM`,
-            "pumpStarted"
-          );
-          await recordSent(db(), uid, "pumpStarted");
-        }
+    // 2. Pump just started
+    if (
+      pumpJustStarted &&
+      isNotificationPreferenceEnabled(config, "pumpStartedAlert") &&
+      !isDndActive(config)
+    ) {
+      if (await claimThrottle(db(), ownerUid, "pumpStarted")) {
+        const tankText = waterLevel !== null ? `${waterLevel}%` : "N/A";
+        const flowText = flowRate !== null ? `${flowRate.toFixed(1)} LPM` : "N/A";
+        const sent = await sendPush(
+          tokens,
+          `▶ Pump Started — ${deviceDisplayName}`,
+          `Tank: ${tankText}, Flow: ${flowText}`,
+          "pumpStarted",
+          { deviceId }
+        );
+        if (!sent) await releaseThrottle(db(), ownerUid, "pumpStarted");
       }
     }
   }
@@ -190,30 +221,65 @@ export const onDeviceEventCreated = onValueCreated(
     const eventData = event.data.val();
     if (!eventData) return;
 
-    const deviceId = event.params.deviceId;
     const code = eventData.code;
+    const policy = NOTIFICATION_POLICIES[code];
+    if (!policy) return;
 
-    if (code !== "DRY_RUN" && code !== "OVERFLOW" && code !== "COUNTDOWN_FINISHED") {
+    const deviceId = event.params.deviceId;
+    const [ownershipSnap, metadataSnap] = await Promise.all([
+      db().ref(`devices/${deviceId}/ownership`).get(),
+      db().ref(`devices/${deviceId}/metadata`).get(),
+    ]);
+    const metadata = metadataSnap.val();
+    const ownerUid = resolveDeviceOwnerUid({
+      ownership: ownershipSnap.val(),
+      metadata,
+    });
+    if (!ownerUid) return;
+
+    const ownerPrefs = await getOwnerNotificationConfig(ownerUid);
+    if (!ownerPrefs) return;
+
+    const { config, tokens } = ownerPrefs;
+    if (!isNotificationPreferenceEnabled(config, policy.preferenceKey)) return;
+    if (!policy.dndCritical && isDndActive(config)) return;
+    if (!(await claimEventDelivery(db(), ownerUid, deviceId, event.params.eventId))) return;
+    if (!(await claimThrottle(db(), ownerUid, policy.throttleKey))) {
+      await releaseEventDelivery(db(), ownerUid, deviceId, event.params.eventId);
       return;
     }
 
-    const configs = await getActiveNotificationConfigs();
-    if (!configs.length) return;
+    const deviceDisplayName = resolveDeviceDisplayName(metadata, deviceId);
 
-    for (const { uid, config } of configs) {
-      const userDevicesSnap = await db().ref(`users/${uid}/devices/${deviceId}`).get();
-      if (!userDevicesSnap.exists()) continue;
-
-      const tokens = getFcmTokens(config);
-      if (tokens.length === 0) continue;
-
-      if (code === "DRY_RUN" && (config.dryRunAlert ?? true)) {
-        await sendPush(tokens, "⚠ Dry-Run Lockout", "No flow detected. Check pump and water source.", "dryRun");
-      } else if (code === "OVERFLOW" && (config.overflowAlert ?? true)) {
-        await sendPush(tokens, "⚠ Overflow Protection", "Max runtime exceeded. Check tank and sensor.", "overflow");
-      } else if (code === "COUNTDOWN_FINISHED") {
-        await sendPush(tokens, "⏱️ Countdown Finished", "The pump countdown has completed.", "countdown");
-      }
+    let sent = false;
+    if (code === "EVT_DRY_RUN_LOCKOUT") {
+      sent = await sendPush(
+        tokens,
+        `⚠ Dry-Run Lockout — ${deviceDisplayName}`,
+        "No flow detected. Check pump and water source.",
+        policy.throttleKey,
+        {
+          eventCode: code,
+          eventId: event.params.eventId,
+          deviceId,
+        }
+      );
+    } else if (code === "EVT_MAX_RUNTIME_EXCEEDED") {
+      sent = await sendPush(
+        tokens,
+        `⚠ Maximum Runtime Protection — ${deviceDisplayName}`,
+        "Maximum pump runtime was exceeded. Check the tank, pump, and sensors.",
+        policy.throttleKey,
+        {
+          eventCode: code,
+          eventId: event.params.eventId,
+          deviceId,
+        }
+      );
+    }
+    if (!sent) {
+      await releaseThrottle(db(), ownerUid, policy.throttleKey);
+      await releaseEventDelivery(db(), ownerUid, deviceId, event.params.eventId);
     }
   }
 );

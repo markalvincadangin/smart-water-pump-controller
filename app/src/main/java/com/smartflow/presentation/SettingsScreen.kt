@@ -2,6 +2,8 @@ package com.smartflow.presentation
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
@@ -41,10 +43,11 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .verticalScroll(rememberScrollState())
         ) {
             ListItem(
-                headlineContent = { Text("Account Management", fontWeight = FontWeight.Bold) },
-                supportingContent = { Text("Manage email, password, and sign out") },
+                headlineContent = { Text("Account", fontWeight = FontWeight.Bold) },
+                supportingContent = { Text("View account details and sign out") },
                 modifier = Modifier.clickable { onManageAccount() }
             )
             

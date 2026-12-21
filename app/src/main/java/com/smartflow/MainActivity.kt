@@ -1,5 +1,11 @@
 package com.smartflow
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.os.Build
 import android.os.Bundle
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.activity.ComponentActivity
@@ -10,6 +16,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.messaging.FirebaseMessaging
 import com.polidea.rxandroidble3.RxBleClient
 import com.smartflow.data.BleProvisioningClient
 import com.smartflow.data.DeviceRepository
@@ -24,20 +31,31 @@ import com.smartflow.presentation.LoginScreen
 import com.smartflow.presentation.ProvisioningScreen
 import com.smartflow.presentation.NotificationsScreen
 import com.smartflow.presentation.NotificationSettingsScreen
+import com.smartflow.presentation.NotificationPermissionDialog
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.smartflow.viewmodel.DashboardViewModel
 import com.smartflow.viewmodel.ProvisioningViewModel
 import com.smartflow.viewmodel.DeviceListViewModel
 import com.smartflow.viewmodel.NotificationsViewModel
 import com.smartflow.viewmodel.NotificationSettingsViewModel
+import com.smartflow.service.FcmTokenRegistrar
+import com.smartflow.service.NotificationChannels
+import com.smartflow.service.NotificationRouteTarget
+import com.smartflow.service.NotificationPermissionPrompt
+import com.smartflow.service.notificationRouteTarget
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -54,12 +72,40 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import com.smartflow.data.repository.SettingsRepository
 import com.smartflow.presentation.SettingsScreen
 import com.smartflow.viewmodel.SettingsViewModel
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 
 private fun hasEligibleAccount(): Boolean {
     return AccountSession.state(FirebaseAuth.getInstance().currentUser) == DurableAccountState.ELIGIBLE
 }
 
+private inline fun <reified T : ViewModel> singleViewModelFactory(
+    crossinline creator: () -> T
+): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <VM : ViewModel> create(modelClass: Class<VM>): VM {
+        return creator() as VM
+    }
+}
+
 class MainActivity : ComponentActivity() {
+    private val notificationRouteState = mutableStateOf<NotificationRouteTarget?>(null)
+
+    private val firebaseAuth = FirebaseAuth.getInstance()
+    private val authStateListener = FirebaseAuth.AuthStateListener { auth ->
+        if (auth.currentUser != null) {
+            prepareNotificationPermissionPrompt()
+            FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                if (!task.isSuccessful) {
+                    android.util.Log.w("FCM", "Fetching FCM registration token failed", task.exception)
+                    return@addOnCompleteListener
+                }
+                FcmTokenRegistrar.registerToken(task.result)
+            }
+        }
+    }
+
 
     private lateinit var rxBleClient: RxBleClient
     private lateinit var bleProvisioningClient: BleProvisioningClient
@@ -67,31 +113,73 @@ class MainActivity : ComponentActivity() {
     private lateinit var deviceRepository: DeviceRepository
     private lateinit var settingsRepository: SettingsRepository
 
+    private val notificationPermissionPrompt = mutableStateOf(NotificationPermissionPrompt.NONE)
+    private val notificationPermissionPrefs by lazy { getSharedPreferences("smartflow_permission_state", MODE_PRIVATE) }
+
     private val requestPermissionLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { isGranted: Boolean ->
-        if (isGranted) {
-            // FCM SDK (and your app) can post notifications.
+        notificationPermissionPrompt.value = if (isGranted) {
+            NotificationPermissionPrompt.NONE
+        } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            NotificationPermissionPrompt.EXPLAIN
+        } else {
+            NotificationPermissionPrompt.SETTINGS
         }
     }
 
-    private fun askNotificationPermission() {
-        // This is only necessary for API level >= 33 (TIRAMISU)
+    private fun createNotificationChannel() {
+        NotificationChannels.create(this)
+    }
+
+    private fun prepareNotificationPermissionPrompt() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
+
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            this,
+            android.Manifest.permission.POST_NOTIFICATIONS
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+        if (granted) {
+            notificationPermissionPrompt.value = NotificationPermissionPrompt.NONE
+            return
+        }
+
+        val requestedBefore = notificationPermissionPrefs.getBoolean(
+            "notification_permission_requested",
+            false
+        )
+
+        notificationPermissionPrompt.value = when {
+            !requestedBefore -> NotificationPermissionPrompt.EXPLAIN
+            shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS) ->
+                NotificationPermissionPrompt.EXPLAIN
+            else -> NotificationPermissionPrompt.SETTINGS
+        }
+    }
+
+    private fun requestNotificationPermission() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) {
-                // FCM SDK (and your app) can post notifications.
-            } else if (shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)) {
-                // TODO: display an educational UI explaining to the user the features that will be enabled
-                requestPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                // Directly ask for the permission
-                requestPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            }
+            notificationPermissionPrefs.edit()
+                .putBoolean("notification_permission_requested", true)
+                .apply()
+            requestPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
+    private fun openNotificationSettings() {
+        startActivity(
+            Intent(
+                Settings.ACTION_APP_NOTIFICATION_SETTINGS,
+                Uri.parse("package:$packageName")
+            )
+        )
+        notificationPermissionPrompt.value = NotificationPermissionPrompt.NONE
+    }
+
+    @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -101,33 +189,12 @@ class MainActivity : ComponentActivity() {
         cloudStore = FirebaseCloudStore()
         deviceRepository = DeviceRepository(cloudStore)
 
-        askNotificationPermission()
-        
-        com.google.firebase.messaging.FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
-            if (!task.isSuccessful) {
-                android.util.Log.w("FCM", "Fetching FCM registration token failed", task.exception)
-                return@addOnCompleteListener
-            }
-            val token = task.result
-            android.util.Log.d("FCM", "FCM token: $token")
-            val user = FirebaseAuth.getInstance().currentUser
-            if (user != null) {
-                val db = com.google.firebase.database.FirebaseDatabase.getInstance()
-                db.getReference("users/${user.uid}/notification_prefs/fcmTokens/${token.hashCode()}").setValue(token)
-                db.getReference("users/${user.uid}/notification_prefs/enabled").setValue(true)
-
-                db.getReference("users/${user.uid}/devices").get().addOnSuccessListener { snapshot ->
-                    for (child in snapshot.children) {
-                        if (child.getValue(Boolean::class.java) == true) {
-                            val deviceId = child.key
-                            if (deviceId != null) {
-                                db.getReference("devices/$deviceId/fcmTokens/${token.hashCode()}").setValue(token)
-                            }
-                        }
-                    }
-                }
-            }
+        createNotificationChannel()
+        if (firebaseAuth.currentUser != null) {
+            prepareNotificationPermissionPrompt()
         }
+        notificationRouteState.value = notificationRouteTarget(intent)
+        firebaseAuth.addAuthStateListener(authStateListener)
 
         settingsRepository = SettingsRepository(applicationContext)
 
@@ -136,6 +203,7 @@ class MainActivity : ComponentActivity() {
                 initial = com.smartflow.ui.theme.ThemePreference.SYSTEM_DEFAULT
             )
             val snackbarHostState = remember { SnackbarHostState() }
+            val windowWidthSizeClass = calculateWindowSizeClass(this).widthSizeClass
             
             com.smartflow.ui.theme.SmartFlowTheme(themePreference = themePreference) {
                 androidx.compose.runtime.CompositionLocalProvider(
@@ -145,11 +213,35 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background
                     ) {
-                        AppNavigation(bleProvisioningClient, deviceRepository, cloudStore, settingsRepository, snackbarHostState)
+                        AppNavigation(
+                            bleProvisioningClient = bleProvisioningClient,
+                            deviceRepository = deviceRepository,
+                            cloudStore = cloudStore,
+                            settingsRepository = settingsRepository,
+                            snackbarHostState = snackbarHostState,
+                            windowWidthSizeClass = windowWidthSizeClass,
+                            notificationPermissionPrompt = notificationPermissionPrompt.value,
+                            onRequestNotificationPermission = { requestNotificationPermission() },
+                            onOpenNotificationSettings = { openNotificationSettings() },
+                            onDismissNotificationPermissionPrompt = { notificationPermissionPrompt.value = NotificationPermissionPrompt.NONE },
+                            notificationRouteTarget = notificationRouteState.value,
+                            onNotificationRouteConsumed = { notificationRouteState.value = null }
+                        )
                     }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        notificationRouteState.value = notificationRouteTarget(intent)
+    }
+
+    override fun onDestroy() {
+        firebaseAuth.removeAuthStateListener(authStateListener)
+        super.onDestroy()
     }
 }
 
@@ -163,7 +255,14 @@ fun AppNavigation(
     deviceRepository: DeviceRepository,
     cloudStore: FirebaseCloudStore,
     settingsRepository: SettingsRepository,
-    snackbarHostState: SnackbarHostState
+    snackbarHostState: SnackbarHostState,
+    windowWidthSizeClass: WindowWidthSizeClass,
+    notificationPermissionPrompt: NotificationPermissionPrompt = NotificationPermissionPrompt.NONE,
+    onRequestNotificationPermission: () -> Unit = {},
+    onOpenNotificationSettings: () -> Unit = {},
+    onDismissNotificationPermissionPrompt: () -> Unit = {},
+    notificationRouteTarget: NotificationRouteTarget? = null,
+    onNotificationRouteConsumed: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val auth = FirebaseAuth.getInstance()
@@ -174,6 +273,41 @@ fun AppNavigation(
 
     val bottomNavRoutes = listOf("device_list", "notifications", "settings")
     val showBottomNav = currentRoute in bottomNavRoutes
+
+    LaunchedEffect(notificationRouteTarget, currentRoute, auth.currentUser?.uid) {
+        val target = notificationRouteTarget ?: return@LaunchedEffect
+        val uid = auth.currentUser?.uid ?: return@LaunchedEffect
+
+        if (target.deviceId != null) {
+            deviceRepository.getUserDevicesStream(uid).first { deviceIds ->
+                if (target.deviceId in deviceIds) {
+                    navController.navigate("dashboard/" + target.deviceId) {
+                        launchSingleTop = true
+                    }
+                } else {
+                    navController.navigate("notifications") {
+                        launchSingleTop = true
+                    }
+                }
+                onNotificationRouteConsumed()
+                true
+            }
+        } else {
+            navController.navigate("notifications") {
+                launchSingleTop = true
+            }
+            onNotificationRouteConsumed()
+        }
+    }
+
+    if (notificationPermissionPrompt != NotificationPermissionPrompt.NONE) {
+        NotificationPermissionDialog(
+            state = notificationPermissionPrompt,
+            onRequestPermission = onRequestNotificationPermission,
+            onOpenSettings = onOpenNotificationSettings,
+            onDismiss = onDismissNotificationPermissionPrompt
+        )
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -265,17 +399,12 @@ fun AppNavigation(
                 ) { androidx.compose.material3.CircularProgressIndicator() }
             } else if (uid != null) {
                 val authenticatedUid = requireNotNull(uid)
-                val deviceListViewModel = remember(authenticatedUid) { DeviceListViewModel(authenticatedUid, deviceRepository) }
+                val deviceListViewModel: DeviceListViewModel = viewModel(
+                    key = "device_list_$authenticatedUid",
+                    factory = singleViewModelFactory { DeviceListViewModel(authenticatedUid, deviceRepository) }
+                )
                 val claimedDevices by deviceListViewModel.devices.collectAsState(initial = null)
                 val hasUnreadNotifications by deviceListViewModel.hasUnreadNotifications.collectAsState(initial = false)
-
-                LaunchedEffect(claimedDevices) {
-                    if (claimedDevices != null && claimedDevices!!.isEmpty()) {
-                        navController.navigate("provisioning") {
-                            popUpTo("device_list") { inclusive = true }
-                        }
-                    }
-                }
 
                 if (claimedDevices == null) {
                     // Loading state
@@ -285,7 +414,7 @@ fun AppNavigation(
                     ) {
                         androidx.compose.material3.CircularProgressIndicator()
                     }
-                } else if (claimedDevices!!.isNotEmpty()) {
+                } else {
                     DeviceListScreen(
                         devices = claimedDevices!!,
                         hasUnreadNotifications = hasUnreadNotifications,
@@ -309,7 +438,10 @@ fun AppNavigation(
         }
         
         composable("provisioning") {
-            val viewModel = ProvisioningViewModel(bleProvisioningClient, cloudStore)
+            val viewModel: ProvisioningViewModel = viewModel(
+                key = "provisioning",
+                factory = singleViewModelFactory { ProvisioningViewModel(bleProvisioningClient, cloudStore) }
+            )
             ProvisioningScreen(
                 viewModel = viewModel,
                 onProvisioningSuccess = {
@@ -323,16 +455,25 @@ fun AppNavigation(
         
         composable("dashboard/{deviceId}") { backStackEntry ->
             val deviceId = backStackEntry.arguments?.getString("deviceId") ?: ""
-            val firebaseRepo = com.smartflow.data.repository.FirebaseDeviceRepository(deviceId)
-            val viewModel = DashboardViewModel(firebaseRepo)
+            val viewModel: DashboardViewModel = viewModel(
+                key = "dashboard_$deviceId",
+                factory = singleViewModelFactory {
+                    val firebaseRepo = com.smartflow.data.repository.FirebaseDeviceRepository(deviceId)
+                    DashboardViewModel(firebaseRepo)
+                }
+            )
             DashboardScreen(
                 viewModel = viewModel,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                windowWidthSizeClass = windowWidthSizeClass
             )
         }
 
         composable("settings") {
-            val viewModel = remember { SettingsViewModel(settingsRepository) }
+            val viewModel: SettingsViewModel = viewModel(
+                key = "settings",
+                factory = singleViewModelFactory { SettingsViewModel(settingsRepository) }
+            )
             SettingsScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
@@ -361,7 +502,6 @@ fun AppNavigation(
         composable("account") {
             AccountManagementScreen(
                 accountLabel = auth.currentUser?.email ?: auth.currentUser?.uid.orEmpty(),
-                onCheckDeletionEligibility = { cloudStore.checkAccountDeletionEligibility() },
                 onSignOut = {
                     auth.signOut()
                     navController.navigate("login") {
@@ -375,7 +515,10 @@ fun AppNavigation(
         composable("notifications") {
             val authenticatedUid = auth.currentUser?.uid
             if (authenticatedUid != null) {
-                val viewModel = remember(authenticatedUid) { NotificationsViewModel(authenticatedUid, deviceRepository) }
+                val viewModel: NotificationsViewModel = viewModel(
+                    key = "notifications_$authenticatedUid",
+                    factory = singleViewModelFactory { NotificationsViewModel(authenticatedUid, deviceRepository) }
+                )
                 NotificationsScreen(
                     viewModel = viewModel,
                     onNavigateSettings = { navController.navigate("notification_settings") },
@@ -387,7 +530,10 @@ fun AppNavigation(
         composable("notification_settings") {
             val authenticatedUid = auth.currentUser?.uid
             if (authenticatedUid != null) {
-                val viewModel = remember(authenticatedUid) { NotificationSettingsViewModel(authenticatedUid, deviceRepository) }
+                val viewModel: NotificationSettingsViewModel = viewModel(
+                    key = "notification_settings_$authenticatedUid",
+                    factory = singleViewModelFactory { NotificationSettingsViewModel(authenticatedUid, deviceRepository) }
+                )
                 NotificationSettingsScreen(
                     viewModel = viewModel,
                     onBack = { navController.popBackStack() }

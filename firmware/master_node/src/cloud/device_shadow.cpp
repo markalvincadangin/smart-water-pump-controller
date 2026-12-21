@@ -3,6 +3,7 @@
  * @brief Manages the local representation of the cloud device shadow.
  */
 #include "device_shadow.h"
+#include "../config/feature_config.h"
 #include "../state/state.h"
 #include "../utils/app_logger.h"
 #include <ArduinoJson.h>
@@ -21,6 +22,7 @@ namespace {
   bool prevEmergencyStopLatched = false;
   int prevRemainSec = -1;
   String prevLastFaultMessage = "";
+  String prevLastFaultCode = "";
   String cachedReportedJson = "{}";
 }
 
@@ -98,14 +100,37 @@ void DeviceShadow::evaluateDesired(const String& desiredMode, bool manualDesired
       }
     } else if (newMode == "COUNTDOWN") {
       if (countdownStart) {
-        uint32_t dur = countdownDurationMin > 0 ? countdownDurationMin : cfgLastCountdownDurationMin;
+        if (countdownDurationMin < 1 || countdownDurationMin > COUNTDOWN_MAX_DURATION_MIN) {
+          lastFaultCode = "COMMAND_REJECTED";
+          lastFaultMessage = "Countdown duration must be between 1 and 120 minutes.";
+          activeCommand.type = CommandType::NONE;
+          LOG(APP_LOG_LEVEL_WARN, "SHADOW",
+              "Rejected countdown duration: %d min. Allowed range: 1-%d min.",
+              countdownDurationMin, COUNTDOWN_MAX_DURATION_MIN);
+          return;
+        }
+
+        uint32_t dur = (uint32_t)countdownDurationMin;
         activeCommand = PumpCommand(CommandType::START_COUNTDOWN, dur * 60);
       } else {
         activeCommand = PumpCommand(CommandType::STOP_COUNTDOWN);
       }
-    } else {
-      // "AUTO" or other
+    } else if (newMode == "AUTO") {
+#if FEATURE_AUTO_MODE
       activeCommand = PumpCommand(CommandType::STOP_AUTO);
+#else
+      lastFaultCode = "COMMAND_REJECTED";
+      lastFaultMessage = "AUTO mode is disabled in this firmware build.";
+      activeCommand = PumpCommand(CommandType::STOP_MANUAL);
+      LOG(APP_LOG_LEVEL_WARN, "SHADOW",
+          "Rejected AUTO mode request: FEATURE_AUTO_MODE is disabled.");
+#endif
+    } else {
+      lastFaultCode = "COMMAND_REJECTED";
+      lastFaultMessage = "Unsupported operating mode requested.";
+      activeCommand = PumpCommand(CommandType::STOP_MANUAL);
+      LOG(APP_LOG_LEVEL_WARN, "SHADOW",
+          "Rejected unsupported mode: %s", newMode.c_str());
     }
 
     shadowLastMode = newMode;
@@ -137,7 +162,8 @@ String DeviceShadow::getReportedJson() {
       isOverflowError == prevIsOverflowError &&
       emergencyStopLatched == prevEmergencyStopLatched &&
       remainSec == prevRemainSec &&
-      lastFaultMessage == prevLastFaultMessage) {
+      lastFaultMessage == prevLastFaultMessage &&
+      lastFaultCode == prevLastFaultCode) {
     return cachedReportedJson;
   }
 
@@ -148,6 +174,7 @@ String DeviceShadow::getReportedJson() {
   prevEmergencyStopLatched = emergencyStopLatched;
   prevRemainSec = remainSec;
   prevLastFaultMessage = lastFaultMessage;
+  prevLastFaultCode = lastFaultCode;
 
   /*
    * Construct the JSON structure for the reported state.
@@ -160,6 +187,7 @@ String DeviceShadow::getReportedJson() {
    *   "emergency_stop_latched": boolean,  // True if E-STOP is engaged
    *   "countdown_remaining_sec": int,     // Remaining seconds if countdown active, else 0
    *   "last_fault_message": string        // Human-readable fault description
+ *   "last_fault_code": string           // Machine-readable fault code
    * }
    */
   StaticJsonDocument<256> doc;
@@ -170,6 +198,7 @@ String DeviceShadow::getReportedJson() {
   doc["emergency_stop_latched"] = emergencyStopLatched;
   doc["countdown_remaining_sec"] = remainSec;
   doc["last_fault_message"] = lastFaultMessage;
+  doc["last_fault_code"] = lastFaultCode;
     
   String output;
   output.reserve(256);

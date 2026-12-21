@@ -4,6 +4,8 @@ import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,7 +48,10 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(spacing.medium),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(spacing.medium),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -84,10 +89,15 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
             CircularProgressIndicator()
         } else {
             Button(onClick = {
+                val trimmedEmail = email.trim()
+                if (trimmedEmail.isBlank() || password.isBlank()) {
+                    error = "Please enter both email and password."
+                    return@Button
+                }
                 isLoading = true; error = ""
                 coroutineScope.launch {
                     try {
-                        auth.signInWithEmailAndPassword(email, password).await()
+                        auth.signInWithEmailAndPassword(trimmedEmail, password).await()
                         if (!auth.currentUser!!.isEmailVerified) {
                             auth.currentUser!!.sendEmailVerification().await()
                             error = "Verify your email before claiming or controlling a device."
@@ -100,10 +110,15 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
             }, modifier = Modifier.fillMaxWidth()) { Text("Sign In") }
             Spacer(modifier = Modifier.height(spacing.small))
             OutlinedButton(onClick = {
+                val trimmedEmail = email.trim()
+                if (trimmedEmail.isBlank() || password.isBlank()) {
+                    error = "Please enter both email and password."
+                    return@OutlinedButton
+                }
                 isLoading = true; error = ""
                 coroutineScope.launch {
                     try {
-                        auth.createUserWithEmailAndPassword(email, password).await()
+                        auth.createUserWithEmailAndPassword(trimmedEmail, password).await()
                         auth.currentUser!!.sendEmailVerification().await()
                         error = "Account created. Verify your email, then sign in."
                     } catch (exception: Exception) {
@@ -124,19 +139,6 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                     .build()
                 googleLauncher.launch(GoogleSignIn.getClient(context, options).signInIntent)
             }, modifier = Modifier.fillMaxWidth()) { Text("Continue with Google") }
-            Spacer(modifier = Modifier.height(spacing.small))
-            TextButton(onClick = {
-                isLoading = true; error = ""
-                coroutineScope.launch {
-                    try {
-                        auth.signInAnonymously().await()
-                        onLoginSuccess()
-                    } catch (exception: Exception) {
-                        error = exception.localizedMessage ?: "Anonymous sign-in failed"
-                        isLoading = false
-                    }
-                }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Continue as Guest") }
         }
     }
 }

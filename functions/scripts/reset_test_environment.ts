@@ -53,7 +53,7 @@ function optionalRegistrySeed(projectId: string): RegistrySeed | undefined {
   if (!deviceId || !secretName) {
     throw new Error("--seed-device-id and --seed-secret-name must be provided together.");
   }
-  if (!/^SF-[A-F0-9]{6}$/.test(deviceId)) throw new Error("Invalid --seed-device-id.");
+  if (!/^SF-[A-F0-9]{6,12}$/.test(deviceId)) throw new Error("Invalid --seed-device-id.");
   if (!secretName.startsWith(`projects/${projectId}/secrets/`) || secretName.includes("/versions/")) {
     throw new Error("--seed-secret-name must be a non-versioned Secret Manager resource in the selected project.");
   }

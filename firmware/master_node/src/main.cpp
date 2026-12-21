@@ -291,11 +291,19 @@ static void handleCloudCommands() {
     LOG(APP_LOG_LEVEL_INFO, "STATE", "ERROR cleared");
     CloudManager::clearErrorDesiredState();
   } else if (cmd.type == CommandType::STOP_AUTO) {
+#if FEATURE_AUTO_MODE
     pumpMode = "AUTO";
     currentState = PumpState::IDLE;
     isCountdownActive = false;
     manualDesired = false;
     LOG(APP_LOG_LEVEL_INFO, "STATE", "STOP_AUTO received, reverting to AUTO standby");
+#else
+    pumpMode = "MANUAL";
+    currentState = PumpState::IDLE;
+    isCountdownActive = false;
+    manualDesired = false;
+    LOG(APP_LOG_LEVEL_WARN, "STATE", "STOP_AUTO ignored: FEATURE_AUTO_MODE is disabled; staying in MANUAL OFF");
+#endif
   } else if (cmd.type == CommandType::STOP_MANUAL) {
     pumpMode = "MANUAL";
     currentState = PumpState::IDLE;

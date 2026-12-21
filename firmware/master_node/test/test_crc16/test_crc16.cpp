@@ -1,4 +1,6 @@
+#ifdef ARDUINO
 #include <Arduino.h>
+#endif
 #include <unity.h>
 
 #include "../../src/utils/crc16_modbus.h"
@@ -36,14 +38,19 @@ static void test_crc_large_frame_stability(void) {
   TEST_ASSERT_EQUAL_HEX16(crc1, crc2);
 }
 
-void setup() {
+static int runUnityTests(void) {
   UNITY_BEGIN();
   RUN_TEST(test_crc_known_modbus_vector);
   RUN_TEST(test_crc_zero_length_returns_seed);
   RUN_TEST(test_crc_single_byte_frame);
   RUN_TEST(test_crc_detects_corruption);
   RUN_TEST(test_crc_large_frame_stability);
-  UNITY_END();
+  return UNITY_END();
 }
 
+#ifdef ARDUINO
+void setup() { runUnityTests(); }
 void loop() {}
+#else
+int main(void) { return runUnityTests(); }
+#endif

@@ -14,13 +14,15 @@ import com.smartflow.data.AccountSession
 import com.smartflow.data.DurableAccountState
 import com.smartflow.data.dto.DeviceEventDto
 import com.smartflow.data.dto.DeviceShadowDto
+import com.smartflow.data.dto.DeviceConfigDto
 import com.smartflow.data.dto.TelemetryDto
-import com.smartflow.data.dto.toDto
+import com.smartflow.data.dto.toUpdateMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import com.smartflow.data.dto.DeviceStatusDto
@@ -35,7 +37,7 @@ interface DeviceRepository {
     suspend fun initializeAuth()
     fun updateDesiredState(desired: com.smartflow.domain.ShadowDesired)
     fun updateConfig(config: DeviceConfig)
-    fun registerFcmToken(token: String)
+    fun cleanup() {}
 }
 
 class FirebaseDeviceRepository(
@@ -45,11 +47,24 @@ class FirebaseDeviceRepository(
     private val database = FirebaseDatabase.getInstance()
     private val auth = FirebaseAuth.getInstance()
     private val deviceRef = database.getReference("devices").child(deviceId)
+    private val eventsQuery = deviceRef.child("events").orderByKey().limitToLast(20)
 
     private val repositoryScope = CoroutineScope(Dispatchers.Default)
     private var lastHeartbeatTimeMs: Long = 0L
+    private var lastObservedUptimeSeconds: Long? = null
     private var isAppConnectedToFirebase: Boolean = false
     private var lastLifecycle: String = "OFFLINE"
+
+    private var connectedListener: ValueEventListener? = null
+    private var telemetryListener: ValueEventListener? = null
+    private var shadowListener: ValueEventListener? = null
+    private var settingsListener: ValueEventListener? = null
+    private var eventsListener: ValueEventListener? = null
+    private var statusListener: ValueEventListener? = null
+    @Volatile
+    private var isObserving = false
+    @Volatile
+    private var isDisposed = false
 
     private val _telemetryFlow = MutableStateFlow(Telemetry())
     override val telemetryFlow = _telemetryFlow.asStateFlow()
@@ -69,9 +84,23 @@ class FirebaseDeviceRepository(
     override val eventsFlow = _eventsFlow.asStateFlow()
 
     init {
-        // Timeout for initial connection grace period (5 seconds)
+        // Automatically check durable account eligibility and start observing
         repositoryScope.launch {
-            delay(5000)
+            try {
+                if (AccountSession.refreshDurableState(auth) == DurableAccountState.ELIGIBLE) {
+                    startObserving()
+                } else {
+                    _connectionFlow.value = ConnectionState.DISCONNECTED
+                }
+            } catch (e: Exception) {
+                Log.e("FirebaseDeviceRepository", "Auth check failed in init", e)
+                _connectionFlow.value = ConnectionState.DISCONNECTED
+            }
+        }
+
+        // Timeout for initial liveness check (20s allows at least one 15s firmware heartbeat)
+        repositoryScope.launch {
+            delay(INITIAL_LIVENESS_GRACE_MS)
             if (!hasCompletedInitialCheck) {
                 hasCompletedInitialCheck = true
                 if (_connectionFlow.value == ConnectionState.CONNECTING) {
@@ -81,27 +110,29 @@ class FirebaseDeviceRepository(
         }
 
         // Track Firebase connected state (.info/connected)
-        database.getReference(".info/connected").addValueEventListener(object : ValueEventListener {
+        val connListener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 isAppConnectedToFirebase = snapshot.getValue(Boolean::class.java) ?: false
                 if (!isAppConnectedToFirebase) {
                     if (hasCompletedInitialCheck) {
                         _connectionFlow.value = ConnectionState.DISCONNECTED
                     }
-                } else if (System.currentTimeMillis() - lastHeartbeatTimeMs <= 60000L && lastLifecycle.equals("ONLINE", ignoreCase = true)) {
+                } else if (hasFreshHeartbeat() && lastLifecycle.equals("ONLINE", ignoreCase = true)) {
                     hasCompletedInitialCheck = true
                     _connectionFlow.value = ConnectionState.CONNECTED
                 }
             }
             override fun onCancelled(error: DatabaseError) {}
-        })
+        }
+        connectedListener = connListener
+        database.getReference(".info/connected").addValueEventListener(connListener)
 
         repositoryScope.launch {
             while (true) {
                 delay(2000)
                 if (isAppConnectedToFirebase) {
-                    // Firmware pushes status every 15s. Allow 35s to miss 2 heartbeats before considering it offline.
-                    if (System.currentTimeMillis() - lastHeartbeatTimeMs > 60000L) {
+                    // Firmware pushes status every 15s. Allow 60s before considering it offline.
+                    if (!hasFreshHeartbeat()) {
                         if (hasCompletedInitialCheck) {
                             _connectionFlow.value = ConnectionState.DISCONNECTED
                         }
@@ -129,8 +160,15 @@ class FirebaseDeviceRepository(
         }
     }
 
+    private fun hasFreshHeartbeat(): Boolean {
+        return lastHeartbeatTimeMs > 0L && (System.currentTimeMillis() - lastHeartbeatTimeMs) <= HEARTBEAT_TIMEOUT_MS
+    }
+
     private fun startObserving() {
-        deviceRef.child("telemetry").addValueEventListener(object : ValueEventListener {
+        if (isDisposed || isObserving) return
+        isObserving = true
+
+        val tListener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 val t = snapshot.getValue(TelemetryDto::class.java)
                 if (t != null) {
@@ -138,9 +176,11 @@ class FirebaseDeviceRepository(
                 }
             }
             override fun onCancelled(error: DatabaseError) {}
-        })
+        }
+        telemetryListener = tListener
+        deviceRef.child("telemetry").addValueEventListener(tListener)
 
-        deviceRef.child("shadow").addValueEventListener(object : ValueEventListener {
+        val sListener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 val s = snapshot.getValue(DeviceShadowDto::class.java)
                 if (s != null) {
@@ -148,19 +188,23 @@ class FirebaseDeviceRepository(
                 }
             }
             override fun onCancelled(error: DatabaseError) {}
-        })
+        }
+        shadowListener = sListener
+        deviceRef.child("shadow").addValueEventListener(sListener)
 
-        deviceRef.child("settings").addValueEventListener(object : ValueEventListener {
+        val cListener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
-                val c = snapshot.getValue(DeviceConfig::class.java)
+                val c = snapshot.getValue(DeviceConfigDto::class.java)
                 if (c != null) {
-                    _configFlow.value = c
+                    _configFlow.value = c.toDomain()
                 }
             }
             override fun onCancelled(error: DatabaseError) {}
-        })
+        }
+        settingsListener = cListener
+        deviceRef.child("settings").addValueEventListener(cListener)
 
-        deviceRef.child("events").orderByKey().limitToLast(20).addValueEventListener(object : ValueEventListener {
+        val eListener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 val eventsList = mutableListOf<com.smartflow.domain.DeviceEvent>()
                 for (child in snapshot.children) {
@@ -173,46 +217,77 @@ class FirebaseDeviceRepository(
                 _eventsFlow.value = eventsList.reversed()
             }
             override fun onCancelled(error: DatabaseError) {}
-        })
+        }
+        eventsListener = eListener
+        eventsQuery.addValueEventListener(eListener)
 
-        deviceRef.child("status").addValueEventListener(object : ValueEventListener {
+        val stListener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 val s = snapshot.getValue(DeviceStatusDto::class.java)
-                hasCompletedInitialCheck = true
-                if (s != null) {
-                    lastHeartbeatTimeMs = System.currentTimeMillis()
-                    lastLifecycle = s.lifecycle ?: "OFFLINE"
-                    if (isAppConnectedToFirebase) {
-                        if (s.lifecycle.equals("ONLINE", ignoreCase = true)) {
-                            _connectionFlow.value = ConnectionState.CONNECTED
-                        } else {
-                            _connectionFlow.value = ConnectionState.DISCONNECTED
-                        }
-                    }
-                } else {
-                    lastLifecycle = "OFFLINE"
+                if (s == null || !s.lifecycle.equals("ONLINE", ignoreCase = true)) {
+                    hasCompletedInitialCheck = true
+                    lastObservedUptimeSeconds = s?.uptimeSeconds
+                    lastLifecycle = s?.lifecycle ?: "OFFLINE"
                     if (isAppConnectedToFirebase) {
                         _connectionFlow.value = ConnectionState.DISCONNECTED
+                    }
+                    return
+                }
+
+                lastLifecycle = "ONLINE"
+                val previousUptime = lastObservedUptimeSeconds
+                if (previousUptime == null) {
+                    // Initial snapshot may be stale from an ungraceful power loss;
+                    // record the baseline uptime and wait for a live heartbeat tick.
+                    lastObservedUptimeSeconds = s.uptimeSeconds
+                } else if (s.uptimeSeconds != previousUptime) {
+                    lastObservedUptimeSeconds = s.uptimeSeconds
+                    lastHeartbeatTimeMs = System.currentTimeMillis()
+                    hasCompletedInitialCheck = true
+                    if (isAppConnectedToFirebase) {
+                        _connectionFlow.value = ConnectionState.CONNECTED
                     }
                 }
             }
             override fun onCancelled(error: DatabaseError) {}
-        })
+        }
+        statusListener = stListener
+        deviceRef.child("status").addValueEventListener(stListener)
+    }
+
+    override fun cleanup() {
+        isDisposed = true
+        isObserving = false
+        connectedListener?.let { database.getReference(".info/connected").removeEventListener(it) }
+        telemetryListener?.let { deviceRef.child("telemetry").removeEventListener(it) }
+        shadowListener?.let { deviceRef.child("shadow").removeEventListener(it) }
+        settingsListener?.let { deviceRef.child("settings").removeEventListener(it) }
+        eventsListener?.let { eventsQuery.removeEventListener(it) }
+        statusListener?.let { deviceRef.child("status").removeEventListener(it) }
+        connectedListener = null
+        telemetryListener = null
+        shadowListener = null
+        settingsListener = null
+        eventsListener = null
+        statusListener = null
+        repositoryScope.cancel()
     }
 
     override fun updateDesiredState(desired: com.smartflow.domain.ShadowDesired) {
         if (_connectionFlow.value == ConnectionState.CONNECTED) {
-            deviceRef.child("shadow/desired").setValue(desired.toDto())
+            deviceRef.child("shadow/desired").updateChildren(desired.toUpdateMap())
         }
     }
 
     override fun updateConfig(config: DeviceConfig) {
         if (_connectionFlow.value == ConnectionState.CONNECTED) {
-            deviceRef.child("settings").setValue(config)
+            deviceRef.child("settings").updateChildren(config.toUpdateMap())
         }
     }
 
-    override fun registerFcmToken(token: String) {
-        deviceRef.child("fcmTokens").child(token.hashCode().toString()).setValue(token)
+    companion object {
+        private const val INITIAL_LIVENESS_GRACE_MS = 20_000L
+        private const val HEARTBEAT_TIMEOUT_MS = 60_000L
     }
+
 }

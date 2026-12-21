@@ -362,12 +362,16 @@ void CloudManager::sync() {
               emergency_stop, reset_stop, clear_error, bypass_level_sensor,
               bypass_flow_sensor, reboot_device);
         } else if (fbdo_stream.dataPath() != "/") {
-          LOG(APP_LOG_LEVEL_INFO, "CLOUD", "Stream event: path=%s, type=%s, stringData=%s",
-              fbdo_stream.dataPath().c_str(), fbdo_stream.dataType().c_str(), fbdo_stream.stringData().c_str());
+          LOG(APP_LOG_LEVEL_INFO, "CLOUD",
+              "Partial stream event: path=%s, type=%s, stringData=%s — triggering full readShadow()",
+              fbdo_stream.dataPath().c_str(), fbdo_stream.dataType().c_str(),
+              fbdo_stream.stringData().c_str());
+          readShadow();
         } else {
-          // Partial update fallback
+          // Non-JSON root payload fallback
           LOG(APP_LOG_LEVEL_WARN, "CLOUD",
-              "Partial update received, performing full readShadow()");
+              "Non-JSON root stream event (type=%s), performing full readShadow()",
+              fbdo_stream.dataType().c_str());
           readShadow();
         }
       }
@@ -584,10 +588,11 @@ bool CloudManager::bootstrapAndStartFirebase() {
   if (WiFi.status() != WL_CONNECTED)
     return false;
 
-  const String rootCa = DEVICE_BOOTSTRAP_ROOT_CA;
+  String rootCa = DEVICE_BOOTSTRAP_ROOT_CA;
+  rootCa.trim();
   if (!isConfigured(DEVICE_BOOTSTRAP_SECRET) ||
       !isConfigured(DEVICE_BOOTSTRAP_URL) ||
-      !rootCa.startsWith("\n-----BEGIN CERTIFICATE-----") ||
+      !rootCa.startsWith("-----BEGIN CERTIFICATE-----") ||
       rootCa.indexOf("replace_") >= 0) {
     LOG(APP_LOG_LEVEL_ERROR, "CLOUD",
         "Bootstrap configuration is missing; cloud access remains disabled");
@@ -709,21 +714,47 @@ void CloudManager::readSettings() {
     FirebaseJson json = fbdo_cloud.to<FirebaseJson>();
     FirebaseJsonData jd;
 
+    bool changed = false;
+
+    int candStart = cfgPumpStartLevel;
+    int candStop = cfgPumpStopLevel;
+
     json.get(jd, "pump_start_level_pct");
-    if (jd.success)
-      cfgPumpStartLevel = jd.intValue;
+    if (jd.success && jd.intValue >= 0 && jd.intValue <= 100)
+      candStart = jd.intValue;
 
     json.get(jd, "pump_stop_level_pct");
-    if (jd.success)
-      cfgPumpStopLevel = jd.intValue;
+    if (jd.success && jd.intValue >= 0 && jd.intValue <= 100)
+      candStop = jd.intValue;
+
+    if (candStop > candStart) {
+      if (cfgPumpStartLevel != candStart) {
+        cfgPumpStartLevel = candStart;
+        changed = true;
+      }
+      if (cfgPumpStopLevel != candStop) {
+        cfgPumpStopLevel = candStop;
+        changed = true;
+      }
+    }
 
     json.get(jd, "dry_run_threshold_lpm");
-    if (jd.success)
+    if (jd.success && jd.floatValue >= 0.1f && jd.floatValue <= 10.0f &&
+        fabsf(cfgDryRunThresholdLpm - jd.floatValue) > 0.001f) {
       cfgDryRunThresholdLpm = jd.floatValue;
+      changed = true;
+    }
 
     json.get(jd, "max_pump_runtime_min");
-    if (jd.success)
+    if (jd.success && jd.intValue >= 30 && jd.intValue <= MAX_PUMP_RUNTIME_MIN &&
+        cfgMaxPumpRuntimeMin != jd.intValue) {
       cfgMaxPumpRuntimeMin = jd.intValue;
+      changed = true;
+    }
+
+    if (changed) {
+      saveDeviceConfigToNVS();
+    }
   }
 }
 

@@ -1,8 +1,9 @@
 {
   "project_info": {
     "project_number": "000000000000",
-    "project_id": "smart-water-pump-system",
-    "storage_bucket": "smart-water-pump-system.appspot.com"
+    "firebase_url": "https://your-firebase-project-id-default-rtdb.firebaseio.com",
+    "project_id": "your-firebase-project-id",
+    "storage_bucket": "your-firebase-project-id.appspot.com"
   },
   "client": [
     {

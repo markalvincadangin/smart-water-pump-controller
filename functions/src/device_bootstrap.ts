@@ -30,18 +30,6 @@ type PairingReservation = {
   claimAuditId: string;
 };
 
-/** Stable, client-visible codes for the ownership claim boundary. */
-export const CLAIM_RESULT_CODES = {
-  DURABLE_ACCOUNT_REQUIRED: "DURABLE_ACCOUNT_REQUIRED",
-  EMAIL_VERIFICATION_REQUIRED: "EMAIL_VERIFICATION_REQUIRED",
-  INVALID_DEVICE: "INVALID_DEVICE",
-  INVALID_PAIRING_PROOF: "INVALID_PAIRING_PROOF",
-  EXPIRED_PAIRING: "EXPIRED_PAIRING",
-  ALREADY_CLAIMED: "ALREADY_CLAIMED",
-  CLAIM_UNAVAILABLE: "CLAIM_UNAVAILABLE",
-} as const;
-export type ClaimResultCode = typeof CLAIM_RESULT_CODES[keyof typeof CLAIM_RESULT_CODES];
-
 const pairingHash = (proof: string): string => crypto.createHash("sha256").update(proof, "utf8").digest("hex");
 
 /**
@@ -631,8 +619,13 @@ export const bootstrapDevice = onRequest({ region: REGION, cors: false }, async 
     return;
   }
   try {
-    const body = request.body as { deviceId?: unknown; timestampMs?: unknown; nonce?: unknown; proof?: unknown };
-    const id = deviceId(body.deviceId);
+    const body = (request.body && typeof request.body === "object" ? request.body : {}) as {
+      deviceId?: unknown; timestampMs?: unknown; nonce?: unknown; proof?: unknown;
+    };
+    if (typeof body.deviceId !== "string" || !DEVICE_ID.test(body.deviceId)) {
+      response.status(400).json({ code: "INVALID_DEVICE" }); return;
+    }
+    const id = body.deviceId;
     const timestampMs = typeof body.timestampMs === "number" ? body.timestampMs : Number.NaN;
     const nonce = typeof body.nonce === "string" ? body.nonce : "";
     const proof = typeof body.proof === "string" ? body.proof : "";

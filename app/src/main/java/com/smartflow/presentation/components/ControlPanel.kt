@@ -23,8 +23,11 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import com.smartflow.domain.CommandState
 import com.smartflow.domain.ConnectionState
+import com.smartflow.domain.DeviceConfigValidator
 import com.smartflow.domain.OperatingMode
+import com.smartflow.domain.PendingCommandType
 import com.smartflow.domain.PumpState
+import com.smartflow.viewmodel.faultTitle
 import com.smartflow.presentation.components.core.CommandButton
 import com.smartflow.presentation.components.core.EmergencyStopButton
 import com.smartflow.presentation.components.settings.ModeSelector
@@ -37,14 +40,15 @@ fun ControlPanel(
     pumpState: PumpState,
     connectionState: ConnectionState,
     commandState: CommandState,
+    pendingCommandType: PendingCommandType?,
     lastFaultMessage: String,
+    lastFaultCode: String = "",
     onModeChanged: (OperatingMode) -> Unit,
     onEmergencyStop: () -> Unit,
     onPowerToggle: (Boolean) -> Unit,
     onCountdownStart: (Int) -> Unit,
     onCountdownStop: () -> Unit,
     onClearError: () -> Unit,
-    maxRuntimeLimitMins: Int = 120,
     countdownRemainingSec: Int = 0,
     countdownDurationMin: Int = 0,
     modifier: Modifier = Modifier
@@ -56,8 +60,8 @@ fun ControlPanel(
 
     val isPumpRunning = pumpState is PumpState.Running || pumpState is PumpState.Starting
     val lockoutActive = pumpState is PumpState.Interlocked || pumpState is PumpState.Error
-    val isPendingManual = operatingMode == OperatingMode.MANUAL && (commandState is CommandState.Pending || commandState is CommandState.Accepted)
-    val isCountdownStartDesired = desiredMode == OperatingMode.COUNTDOWN && (commandState is CommandState.Pending || commandState is CommandState.Accepted)
+    val isPendingManual = pendingCommandType == PendingCommandType.MANUAL_POWER
+    val isCountdownStartPending = pendingCommandType == PendingCommandType.COUNTDOWN_START
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -68,6 +72,7 @@ fun ControlPanel(
             operatingMode = operatingMode,
             desiredMode = desiredMode,
             commandState = commandState,
+            pendingCommandType = pendingCommandType,
             onModeSelected = { mode ->
                 if (isConnected) onModeChanged(mode)
             }
@@ -145,36 +150,45 @@ fun ControlPanel(
                     )
                 } else {
                     // Timer is in standby — show duration picker and START TIMER.
+                    val minDuration = DeviceConfigValidator.COUNTDOWN_MIN_MINUTES
+                    val maxDuration = DeviceConfigValidator.COUNTDOWN_MAX_MINUTES.coerceAtLeast(minDuration)
+                    val safeDuration = countdownDuration.coerceIn(minDuration.toFloat(), maxDuration.toFloat())
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("Duration", style = MaterialTheme.typography.bodyMedium)
-                        Text("${countdownDuration.toInt()} min", style = MaterialTheme.typography.labelLarge)
+                        Text("${safeDuration.toInt()} min", style = MaterialTheme.typography.labelLarge)
                     }
-                    Slider(
-                        value = countdownDuration.coerceAtMost(maxRuntimeLimitMins.toFloat()),
-                        onValueChange = { countdownDuration = it },
-                        valueRange = 1f..maxRuntimeLimitMins.toFloat(),
-                        steps = (maxRuntimeLimitMins - 1).coerceAtLeast(0),
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary
+                    if (maxDuration > minDuration) {
+                        val sliderSteps = (maxDuration - minDuration - 1).coerceAtLeast(0)
+                        Slider(
+                            value = safeDuration,
+                            onValueChange = { countdownDuration = it },
+                            valueRange = minDuration.toFloat()..maxDuration.toFloat(),
+                            steps = sliderSteps,
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary
+                            )
                         )
-                    )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(bottom = spacing.medium),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("Minimum 1 min", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Maximum $maxRuntimeLimitMins min", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Maximum ${DeviceConfigValidator.COUNTDOWN_MAX_MINUTES} min", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     CommandButton(
                         text = "START TIMER",
-                        commandState = if (isCountdownStartDesired && !isPumpRunning) CommandState.Pending else commandState,
+                        commandState = if (isCountdownStartPending && !isPumpRunning) CommandState.Pending else CommandState.Ready,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onCountdownStart(countdownDuration.toInt())
+                            val durationMin = countdownDuration.toInt()
+                            if (DeviceConfigValidator.validateCountdownDuration(durationMin) == null) {
+                                onCountdownStart(durationMin)
+                            }
                         },
                         modifier = Modifier.fillMaxWidth().height(56.dp)
                     )
@@ -184,7 +198,7 @@ fun ControlPanel(
 
         if (lockoutActive && lastFaultMessage.isNotEmpty()) {
             Text(
-                text = "System Fault: $lastFaultMessage",
+                text = "${faultTitle(lastFaultCode)}: $lastFaultMessage",
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Bold,
@@ -227,7 +241,9 @@ fun ControlPanel(
             // E-STOP (High visibility Red pill button)
             EmergencyStopButton(
                 text = "E-STOP",
-                commandState = commandState,
+                isConnected = isConnected,
+                isPending = pendingCommandType == PendingCommandType.EMERGENCY_STOP,
+                isLatched = pumpState is PumpState.Interlocked,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onEmergencyStop()

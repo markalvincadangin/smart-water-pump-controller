@@ -18,10 +18,7 @@ enum class DeviceLifecycle {
 
 extern DeviceLifecycle deviceLifecycle;
 
-// Firebase objects
-extern FirebaseData   fbdo;
-extern FirebaseAuth   auth;
-extern FirebaseConfig config;
+// System objects
 extern Preferences    prefs;
 extern uint8_t        gLogLevel;
 

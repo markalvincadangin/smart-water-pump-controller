@@ -14,6 +14,15 @@ enum class ConnectionState {
     CONNECTING
 }
 
+enum class PendingCommandType {
+    MANUAL_POWER,
+    MODE_CHANGE,
+    COUNTDOWN_START,
+    COUNTDOWN_STOP,
+    EMERGENCY_STOP,
+    CLEAR_ERRORS
+}
+
 sealed interface CommandState {
     data object Ready : CommandState
     data object Pending : CommandState
@@ -63,15 +72,15 @@ data class DeviceShadow(
 )
 
 data class ShadowDesired(
-    val mode: String = OperatingMode.AUTO.name,
+    val mode: String = OperatingMode.MANUAL.name,
     val manualDesired: Boolean = false,
     val countdownStart: Boolean = false,
     val countdownDurationMin: Int = 0,
     val emergencyStop: Boolean = false,
     val resetStop: Boolean = false,
     val clearError: Boolean = false,
-    val bypassLevelSensor: Boolean = true,
-    val bypassFlowSensor: Boolean = true,
+    val bypassLevelSensor: Boolean = false,
+    val bypassFlowSensor: Boolean = false,
     val rebootDevice: Boolean = false
 )
 
@@ -82,7 +91,8 @@ data class ShadowReported(
     val isError: Boolean = false,
     val isOverflowError: Boolean = false,
     val emergencyStopLatched: Boolean = false,
-    val lastFaultMessage: String = ""
+    val lastFaultMessage: String = "",
+    val lastFaultCode: String = ""
 )
 
 data class Telemetry(
@@ -92,15 +102,16 @@ data class Telemetry(
 )
 
 data class DeviceConfig(
-    val lowLevelThreshold: Int = 20,
-    val dryRunThresholdLmin: Float = 1.0f,
-    val maxOverflowTimeoutMins: Int = 30
+    val pumpStartLevelPct: Int = 30,
+    val pumpStopLevelPct: Int = 100,
+    val dryRunThresholdLpm: Float = 1.0f,
+    val maxPumpRuntimeMin: Int = 120
 )
 
 data class DashboardUiState(
     val pumpState: PumpState = PumpState.Offline,
-    val operatingMode: OperatingMode = OperatingMode.AUTO,
-    val desiredMode: OperatingMode = OperatingMode.AUTO,
+    val operatingMode: OperatingMode = OperatingMode.MANUAL,
+    val desiredMode: OperatingMode = OperatingMode.MANUAL,
     val waterLevel: TelemetryValue<Int> = TelemetryValue.Unavailable,
     val flowRate: TelemetryValue<Float> = TelemetryValue.Unavailable,
     val connectionStatus: ConnectionState = ConnectionState.CONNECTING,
@@ -112,8 +123,10 @@ data class DashboardUiState(
     val controlAuthority: ControlAuthority = ControlAuthority.Remote,
     val dataFreshness: DataFreshness = DataFreshness.Unavailable,
     val lastFaultMessage: String = "",
+    val lastFaultCode: String = "",
     val events: List<DeviceEvent> = emptyList(),
-    val commandState: CommandState = CommandState.Ready
+    val commandState: CommandState = CommandState.Ready,
+    val pendingCommandType: PendingCommandType? = null
 )
 
 data class DeviceEvent(
