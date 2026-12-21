@@ -42,7 +42,9 @@ internal fun mapReportedMode(runMode: String, fallback: OperatingMode): Operatin
 internal fun isFaultActive(reported: ShadowReported): Boolean =
     reported.isError ||
         reported.isOverflowError ||
-        reported.lastFaultCode.isNotBlank()
+        (reported.lastFaultCode.isNotBlank() &&
+            (!reported.lastFaultCode.equals("E_STOP", ignoreCase = true) ||
+                reported.emergencyStopLatched))
 
 internal fun isMaxRuntimeFault(reported: ShadowReported): Boolean =
     reported.lastFaultCode.equals("MAX_RUNTIME", ignoreCase = true) ||

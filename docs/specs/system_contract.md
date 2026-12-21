@@ -198,8 +198,8 @@ Current firmware-emitted fields:
 | `is_overflow_error` | boolean | Current max-runtime/overflow-named fault |
 | `emergency_stop_latched` | boolean | Canonical E-stop state |
 | `countdown_remaining_sec` | integer | Remaining local countdown time |
-| `last_fault_message` | string | Human-readable current fault |
-| `last_fault_code` | string | Machine-readable current fault code; empty when no fault |
+| `last_fault_message` | string | Human-readable current fault; cleared (`""`) on `reset_stop` / `clear_error` |
+| `last_fault_code` | string | Machine-readable current fault code; cleared (`""`) on `reset_stop` / `clear_error` |
 
 The wider firmware specification also defines additional reported fields such as sensor health, bypass state, runtime diagnostics, and heartbeat metrics. Those fields should be treated as contract fields only after their actual serialization and Android DTO mapping are verified.
 
@@ -351,7 +351,7 @@ devices/{deviceId}/events/{eventId}
 
 Events should contain at least:
 
-- timestamp
+- `timestamp` (UTC epoch milliseconds — firmware uses NTP `time(nullptr) * 1000` when synced, falling back to Firebase server timestamp `{".sv": "timestamp"}`; never device uptime `millis()`)
 - severity
 - category
 - code

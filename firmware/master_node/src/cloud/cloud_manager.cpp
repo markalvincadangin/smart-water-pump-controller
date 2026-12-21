@@ -262,14 +262,16 @@ void CloudManager::sync() {
   if (eventQueueCount > 0) {
     CloudEvent& ev = eventQueue[eventQueueTail];
     if (ev.used) {
-      uint64_t timestamp = millis();
-      if (ntpSynced) {
-        timestamp = (static_cast<uint64_t>(ntpEpochSecAtLastSync) * 1000ULL) +
-                    (millis() - ntpLastSyncMs);
-      }
       String      eventsPath = getPath("/events");
       FirebaseJson evJson;
-      evJson.set("timestamp", (double)timestamp);
+      time_t nowEpoch = time(nullptr);
+      if (nowEpoch >= 1704067200) { // >= 2024-01-01 UTC
+        evJson.set("timestamp", (double)((int64_t)nowEpoch * 1000LL));
+      } else {
+        FirebaseJson serverTs;
+        serverTs.set(".sv", "timestamp");
+        evJson.set("timestamp", serverTs);
+      }
       evJson.set("severity",  ev.level);
       evJson.set("category",  ev.component);
       evJson.set("code",      ev.code);

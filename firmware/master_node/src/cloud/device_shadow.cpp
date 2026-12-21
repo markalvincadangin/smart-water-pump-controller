@@ -56,6 +56,10 @@ void DeviceShadow::evaluateDesired(const String& desiredMode, bool manualDesired
       emergencyStopLatched = false;
       LOG(APP_LOG_LEVEL_INFO, "SHADOW", "Emergency stop reset.");
     }
+    if (lastFaultCode == "E_STOP") {
+      lastFaultCode = "";
+      lastFaultMessage = "";
+    }
   }
 
   if (emergencyStop) {

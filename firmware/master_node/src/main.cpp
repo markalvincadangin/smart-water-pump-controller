@@ -285,6 +285,10 @@ static void handleCloudCommands() {
     isDryRunError = false;
     isLevelSensorError = false;
     isFlowSensorError = false;
+    if (!emergencyStopLatched) {
+      lastFaultCode = "";
+      lastFaultMessage = "";
+    }
     if (currentState == PumpState::ERROR) {
       currentState = PumpState::IDLE;
     }

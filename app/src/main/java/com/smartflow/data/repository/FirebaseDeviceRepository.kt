@@ -244,6 +244,22 @@ class FirebaseDeviceRepository(
                     lastObservedUptimeSeconds = s.uptimeSeconds
                     lastHeartbeatTimeMs = System.currentTimeMillis()
                     hasCompletedInitialCheck = true
+                    // Refresh freshness timestamp on available telemetry when live heartbeat ticks
+                    // (telemetry is delta-gated on firmware, so idle values remain valid without new writes).
+                    val currentTelemetry = _telemetryFlow.value
+                    val nowInstant = java.time.Instant.now()
+                    val refreshedLevel = when (val wl = currentTelemetry.waterLevel) {
+                        is com.smartflow.domain.TelemetryValue.Available -> wl.copy(timestamp = nowInstant)
+                        else -> wl
+                    }
+                    val refreshedFlow = when (val fr = currentTelemetry.flowRate) {
+                        is com.smartflow.domain.TelemetryValue.Available -> fr.copy(timestamp = nowInstant)
+                        else -> fr
+                    }
+                    _telemetryFlow.value = currentTelemetry.copy(
+                        waterLevel = refreshedLevel,
+                        flowRate = refreshedFlow
+                    )
                     if (isAppConnectedToFirebase) {
                         _connectionFlow.value = ConnectionState.CONNECTED
                     }

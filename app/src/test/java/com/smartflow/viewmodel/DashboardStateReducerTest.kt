@@ -175,4 +175,17 @@ class DashboardStateReducerTest {
 
         assertEquals(CommandState.Completed, state)
     }
+
+    @Test
+    fun staleEstopCodeDoesNotShowErrorAfterLatchReset() {
+        val reported = ShadowReported(
+            isError = false,
+            isOverflowError = false,
+            emergencyStopLatched = false,
+            lastFaultCode = "E_STOP",
+            lastFaultMessage = "Emergency stop is latched."
+        )
+
+        assertEquals(PumpState.Idle, derivePumpState(ConnectionState.CONNECTED, reported))
+    }
 }

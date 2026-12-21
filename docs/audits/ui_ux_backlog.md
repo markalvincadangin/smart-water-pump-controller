@@ -30,3 +30,8 @@ Lightweight tracker for observed UI/UX, error-feedback, and interaction issues d
 - **Where**: `app/src/main/java/com/smartflow/viewmodel/ProvisioningViewModel.kt`
 - **Observed**: When BLE `get_token` hasn't returned a pairing proof or `device_id`, the UI can surface a generic `"Sign in..."` error message instead of explaining that the device pairing token wasn't received over BLE.
 - **Expected**: Separate auth-state errors from BLE pairing-token errors with specific recovery instructions ("Reconnect to device over Bluetooth and retry").
+
+### 6. ConfigBottomSheet Corner Clipping & Repeated "BYPASS" Label
+- **Where**: `app/src/main/java/com/smartflow/presentation/components/ConfigBottomSheet.kt`
+- **Observed**: Top rounded sheet corners slightly clip the leading `"M"` of `"Maintenance Overrides"` on scrolled content, and maintenance card headers read `"BYPASS LEVEL SENSOR BYPASSED"` / `"BYPASS FLOW SENSOR BYPASSED"`.
+- **Expected**: Add top content padding inside the modal sheet so headers never clip against the sheet radius, and simplify card titles to `"Level sensor bypassed"` / `"Flow sensor bypassed"`.
